@@ -4,7 +4,9 @@
 
 **20、30、40 mm 三种截面高度，哪一种满足挠度要求又最轻？** 示例中，20 mm 的梁下挠 1.35 mm，超过 0.5 mm 上限。30 mm 的梁下挠 0.4 mm，质量 2.826 kg，比同样达标的 40 mm 轻 0.942 kg。把上限收紧到 0.2 mm 后，只有 40 mm 达标。
 
-可以输入中文或填表。实心矩形可比较现有高度，或按质量、刚度和折中目标生成新尺寸。采用后可查看三维梁、等比例截面和位移曲线，下载计算书、CSV 和实验性 STEP。联合选型可同时搜索材料、截面形式和尺寸。两条流程均假设左端固定、右端竖直向下受集中力，应力供对照，结果仅用于教学。
+可以输入中文或填表。实心矩形可比较现有高度，或按质量、刚度和折中目标生成新尺寸。采用后可查看三维梁、等比例截面和位移曲线，下载计算书、CSV 和实验性 STEP。联合选型可同时搜索材料、截面形式和尺寸。默认载荷为悬臂梁自由端竖直向下的集中力。结果仅用于教学。
+
+**哪种载荷控制设计？** 在「材料与截面联合选型」中点「载入三工况教学示例」，再点「确认并联合选型」。可分别检查端力、梁上集中力和全长均布载荷，按输入的屈服强度与要求系数筛选。示例中 52 项满足下挠要求，其中 45 项也满足弯曲安全系数要求。[查看示例与适用范围](docs/load-cases.md) · [选型单](docs/cases231.html) · [全部 231 项](docs/cases231.csv)
 
 **Cantilever beam selector** · Review a Chinese request, compare mass and tip deflection, then inspect any section in 3D. The offline rules, optional nearest-neighbor classifier and calculations use Python’s standard library. No API key is required.
 

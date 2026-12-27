@@ -9,7 +9,7 @@ import streamlit as st
 from beam import Beam, compare, limit_steps
 from bundle import download_files
 from camera_memory import remember_camera
-from demo import EXAMPLE, HEIGHTS_MM, MAX_DEFLECTION_MM, PROMPT
+from demo import EXAMPLE, HEIGHTS_MM, MAX_DEFLECTION_MM, PROMPT, case_example
 from dialogue import Dialogue, Frame, MAX_HISTORY, blank
 import design_view
 import plan_view
@@ -291,6 +291,18 @@ def restore_previous():
     state.restored = True
 
 
+def load_cases_demo():
+    duty, space = case_example()
+    card = space.materials[0]
+    values = {"length_mm": duty.length, "force_n": duty.force, LIMIT: duty.limit,
+              "e_mpa": card.e_mpa, "density_kg_m3": card.density}
+    restore_values(values, dict.fromkeys(values, "三工况教学示例"))
+    st.session_state.joint_active = True
+    st.session_state.joint_initial = space
+    st.session_state.joint_note = ("已载入三个独立工况。自定材料屈服强度 50 MPa、要求系数 2 均为教学假设，"
+                                   "不能用于实际选材。请核对后确认联合选型。")
+
+
 def load_package(upload_key, expected_id):
     state = st.session_state
     invalidate()
@@ -411,7 +423,8 @@ def send_turn():
         return
     base, instruction = (base, "") if joint else split_brief(text)
     if not joint and active and not instruction and is_question(text):
-        state.joint_note = "请问「为什么这样选」或「比较第1和第3名」。成本和强度未校核。"
+        state.joint_note = ("请问「为什么这样选」「哪个工况控制设计」或「比较第1和第3名」。"
+                            "弯曲屈服筛选需填写材料强度和要求系数。未评估成本或整体安全。")
         return
     if not instruction and plan_view.answer_rank_question(text):
         return
@@ -644,7 +657,7 @@ if not pending and not (draft and draft.blocked):
     with dialog_slot:
         readout = conversation_panel(dialog, available)
         if joint_mode:
-            portfolio_view.panel(Duty(length,force,cap) if can_joint else None,snapshot,readout)
+            portfolio_view.panel(Duty(length,force,cap) if can_joint else None,snapshot,readout,load_cases_demo)
         elif can_generate and not state.get("calculation_error"):
             plan_view.panel(Beam(length, width, force, modulus, density), cap, snapshot, adopt_plan,
                             readout, empty=auto_height)

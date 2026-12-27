@@ -8,11 +8,13 @@ import streamlit as st
 from advisor import STEPS, num
 from intake import HEIGHTS, WIDTH, MODULUS, DENSITY, manual_value
 import local_llm
+import load_view
+from load_cases import summary as case_summary
 from plan_explain import contrast
 from plan_request import ordinal
 from planner import PRIORITIES, Search
 from portfolio import (Space, Stock, SHAPES, OWN, BY_NAME, CIRCULAR, HOLLOW, SOURCES, MAX_TRIALS,
-                       NOTE, optimize)
+                       optimize)
 from portfolio_explain import conditions, explain, basis, substitutions, measures, explain_option
 from portfolio_report import csv_bytes, html_bytes, group_rows, records, FIELDS
 from portfolio_request import choose, question_option
@@ -67,13 +69,15 @@ def _own():
 def prepare(text, *, fresh=False, use_ai=False):
     s = st.session_state
     packet = s.get("joint_result")
+    editing = not fresh and s.get("joint_active") and "j_materials" in s
     if fresh:
         reset()
     changed()
     s.joint_active = True
     s.joint_question = text
-    previous = s.get("joint_space",_base())
     try:
+        # 当前表单可能只填了一半。禁止用上一次成功的参数覆盖待修正的输入。
+        previous = _input() if editing else s.get("joint_space",_base())
         intent = choose(text, previous, own=_own(), use_ai=use_ai)
     except ValueError as exc:
         s.joint_error = str(exc)
@@ -82,7 +86,9 @@ def prepare(text, *, fresh=False, use_ai=False):
     s.joint_inferred = intent.inferred
     if not fresh and intent.space != previous:
         s.joint_undo = previous
-    if packet and not fresh and not intent.inferred:
+    if intent.space.checks != previous.checks:
+        s.joint_note = "已更新工况或强度要求，请先核对数值和单位，再确认联合选型。"
+    elif packet and not fresh and not intent.inferred and previous == packet[1].space:
         s.joint_auto = packet[0]
 
 
@@ -123,6 +129,15 @@ def followup(text):
         return False
     t = re.sub(r"[\s?？。]", "", text)
     p = packet[1]
+    if t in ("哪个工况控制设计","哪个工况最不利","校核结果","安全系数是多少","强度够吗","哪个工况最危险"):
+        if not p.winner:
+            s.joint_note = "没有满足本轮条件的方案。"+"".join(p.next_steps())
+        elif not p.winner.responses:
+            s.joint_note = "本轮只检查原工况下挠。要计算弯曲屈服安全系数，请先开启强度校核。"
+        else:
+            rank = s.get("joint_rank",0)
+            s.joint_note = f"查看第 {rank+1} 名。" + case_summary(p.ranked[rank].responses) + p.note
+        return True
     if option := question_option(text):
         s.joint_note = explain_option(p,option)
         return True
@@ -158,6 +173,7 @@ def followup(text):
 
 def _settings(space):
     s = st.session_state
+    load_view.populate(space.checks)
     search = space.search
     s.j_materials = [m.name for m in space.materials]
     s.j_shapes = list(space.shapes)
@@ -197,7 +213,7 @@ def _input():
     if s.j_pair_mode and not pairs:
         raise ValueError("请至少选择一个允许的配对，或关闭配对限制。")
     return Space(search, materials,tuple(s.j_shapes),walls,value("j_clearance","净宽",optional=True),pairs,
-                 value("j_bore","所需内孔",optional=True))
+                 value("j_bore","所需内孔",optional=True),load_view.read())
 
 
 def _controls():
@@ -243,6 +259,7 @@ def _controls():
     c.text_input("本轮下挠（mm）",key="j_cap",on_change=changed,placeholder="沿用原题")
     d.number_input("下挠余量（%）",0,99,key="j_reserve",on_change=changed)
     e.number_input("展示前几项",1,20,key="j_count",on_change=changed)
+    load_view.controls(changed)
     return _input()
 
 
@@ -305,7 +322,7 @@ def _fine(p):
             st.write("加密尺寸后仍无解，未放宽限制。")
             return
         for key,title,item in (("light","质量最小",f.light),("stiff","下挠最小",f.stiff)):
-            st.write(f"{title} · {item.size}，{measures(item)}，下挠余量约 {p.target-item.tip:.6g} mm。")
+            st.write(f"{title} · {item.size}，{measures(item)}，最小下挠余量约 {p.margin(item):.6g} mm。")
             if p.winner:
                 st.caption("精细方案"+contrast(item,p.winner))
             st.button(f"单独查看{title}方案",key=f"fine_{key}",on_click=open_fine,args=(key,))
@@ -315,12 +332,23 @@ def _readout(p,answer):
     s = st.session_state
     st.divider()
     st.caption(f"本轮枚举 {p.total:,} 项　 /　 入围 {len(p.ranked):,} 项　 /　 {conditions(p)}")
+    if p.space.checks.extra:
+        st.caption("所有工况均须满足各自下挠目标。排序用最大下挠，汇总弯曲正应力取各工况的最大值。")
     picked = 0
     if p.winner:
         d = p.winner
+        tip_label = "下挠"
+        bending = ""
+        if p.space.checks.extra:
+            peak = max(d.responses, key=lambda r: r.tip)
+            tip_label = f"最大下挠 · 工况 {peak.index}（限 {peak.target:.7g} mm）"
+        if p.space.checks.factor is not None:
+            weakest = min(d.responses, key=lambda r: r.factor)
+            bending = (f'<div><small>最低弯曲安全系数 · 工况 {weakest.index}</small>'
+                       f'<b>{weakest.factor:.7g}</b></div>')
         st.html(f'<div class="j-lead"><div><small>本轮首选 · {p.search.priority}</small><b>{d.size}</b></div>'
                 f'<div><small>质量</small><b>{d.mass:.7g} kg</b></div>'
-                f'<div><small>下挠</small><b>{d.tip:.7g} mm</b></div></div>')
+                f'<div><small>{tip_label}</small><b>{d.tip:.7g} mm</b></div>{bending}</div>')
     else:
         st.warning("本轮没有满足全部约束的方案。")
     for line in answer.paragraphs:
@@ -352,6 +380,7 @@ def _readout(p,answer):
             profile = solid = None
         st.write(f"查看项　{measures(d)}。面积 {d.area:.7g} mm²，水平轴二次矩 {d.inertia:.7g} mm⁴，"
                  f"固定端弯曲正应力 {d.row.stress_mpa:.7g} MPa。")
+        load_view.result(p,d)
         if d.section.opening:
             st.caption(f"理想直管内可通过直径 {d.section.opening:.8g} mm 的圆，未计圆角、装配间隙与制造误差。")
         with st.expander("只换一种材料或改变截面，会有什么变化？"):
@@ -393,13 +422,16 @@ def _readout(p,answer):
                            key="j_html",on_click="ignore")
         st.download_button("下载联合选型全表",csv_bytes(p),"joint-options.csv","text/csv",
                            key="j_csv",on_click="ignore")
-    st.caption(NOTE)
+    st.caption(p.note)
 
 
-def panel(duty,snapshot,feedback):
+def panel(duty,snapshot,feedback,load_demo):
     s = st.session_state
     with st.container(key="joint",border=True):
-        st.markdown("### 材料、截面与尺寸")
+        with st.container(horizontal=True,vertical_alignment="center"):
+            st.markdown("### 材料、截面与尺寸")
+            st.button("载入三工况教学示例",key="joint_demo",on_click=load_demo,
+                      help="替换当前工况与选型条件，使用假设的自定材料。需再次核对。")
         st.caption("仅从侧栏沿用梁长、端力和原下挠上限。宽度、厚度、材料和高度范围按下方条件独立选型。")
         if duty:
             st.write(f"梁长 {num(duty.length)} mm　·　端部向下 {num(duty.force)} N　·　原下挠上限 {num(duty.limit)} mm")
@@ -415,6 +447,8 @@ def panel(duty,snapshot,feedback):
             st.button("撤回上次选型要求",on_click=undo,key="j_undo")
         try:
             space = _controls()
+            if duty and space.checks.enabled:
+                space.checks.prepare(duty,space.search)
             s.joint_space = space
             if space.size > MAX_TRIALS:
                 raise ValueError(f"共 {space.size} 项，超过 {MAX_TRIALS} 项。请缩小范围或增大步长。")

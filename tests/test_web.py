@@ -14,6 +14,70 @@ def plan_say(page, message):
     assert not page.exception, page.exception
 
 
+def test_independent_loads_example_and_undo(page,monkeypatch):
+    import local_llm
+    monkeypatch.setattr(local_llm,"installed",lambda:False)
+    page.toggle(key="joint_active").set_value(True).run()
+    page.button(key="joint_demo").click().run()
+    assert not page.exception and not page.get("download_button")
+    assert page.checkbox(key="lc_strength").value and page.number_input(key="lc_count").value==2
+    page.button(key="joint_generate").click().run()
+    p=page.session_state.joint_result[1]
+    assert len(p.ranked)==45 and p.winner.section.h==36
+    plan_say(page,"哪个工况控制设计")
+    assert "工况 1" in page.session_state.joint_note and "工况 2" in page.session_state.joint_note
+    assert len(page.get("download_button"))==4
+    plan_say(page,"删除工况2")
+    assert not page.get("download_button") and page.number_input(key="lc_count").value==1
+    page.button(key="j_undo").click().run()
+    page.button(key="joint_generate").click().run()
+    assert page.session_state.joint_result[1]==p
+    page.text_input(key="lc_at_2").set_value("610").run()
+    assert not page.get("download_button") and any("梁长" in x.value for x in page.error)
+    page.text_input(key="lc_at_2").set_value("300").run()
+    page.selectbox(key="lc_kind_2").set_value("全长均布载荷").run()
+    assert not page.text_input(key="lc_value_2").value and page.error
+    page.text_input(key="lc_value_2").set_value(".3").run()
+    page.button(key="joint_generate").click().run()
+    assert page.session_state.joint_result[1].space.checks.extra[0].position is None
+    page.text_input(key="lc_required").set_value("0.9").run()
+    assert not page.get("download_button") and page.error
+
+
+def test_dialogue_preserves_unfinished_case_edits(page,monkeypatch):
+    import local_llm
+    monkeypatch.setattr(local_llm,"installed",lambda:False)
+    page.toggle(key="joint_active").set_value(True).run()
+    page.button(key="joint_demo").click().run()
+    page.text_input(key="lc_value_2").set_value("").run()
+    plan_say(page,"把安全系数改成2.5")
+    assert page.error and page.text_input(key="lc_value_2").value==""
+    assert float(page.text_input(key="lc_required").value)==2 and not page.get("download_button")
+    page.text_input(key="lc_value_2").set_value("140").run()
+    plan_say(page,"把安全系数改成2.5")
+    assert not page.error and not page.get("download_button")
+    page.button(key="joint_generate").click().run()
+    checks=page.session_state.joint_result[1].space.checks
+    assert checks.extra[0].value==140 and checks.factor==2.5
+
+
+def test_strength_missing_property_and_all_rejected(page,monkeypatch):
+    import local_llm
+    monkeypatch.setattr(local_llm,"installed",lambda:False)
+    plan_say(page,"联合选型，结构钢，矩形管")
+    page.checkbox(key="lc_strength").check().run()
+    page.text_input(key="lc_required").set_value("2").run()
+    assert any("屈服强度" in x.value for x in page.error)
+    page.text_input(key="lc_yield_0").set_value("1").run()
+    page.button(key="joint_generate").click().run()
+    assert not page.exception and not page.session_state.joint_result[1].winner
+    assert len(page.get("download_button"))==2
+    plan_say(page,"关闭强度校核")
+    assert not page.get("download_button")
+    page.button(key="joint_generate").click().run()
+    assert page.session_state.joint_result[1].winner
+
+
 def test_model_preference_is_confirmed_before_reranking(page,monkeypatch):
     import local_llm
     monkeypatch.setattr(local_llm,"installed",lambda:True)

@@ -3,6 +3,7 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from advisor import exact
+from load_cases import STRENGTH
 from planner import _height, DEEP, LARGE, LIGHT, STIFF, MASS, TIP
 from portfolio import CIRCULAR, HOLLOW, WIDTH, BORE, Trial, Space, optimize
 
@@ -19,7 +20,8 @@ class Fine:
 def singleton(space, material, kind, b, h, t):
     """固定一个方案以便在独立结果页复算、检查、导出。"""
     s = replace(space.search, widths=() if kind in CIRCULAR else (b,), lower=h, upper=h, step=.1)
-    return Space(s, (material,), (kind,), (t,) if t else (), space.clearance, bore=space.bore)
+    return Space(s, (material,), (kind,), (t,) if t else (), space.clearance, bore=space.bore,
+                 checks=space.checks.subset((material.name,)))
 
 
 def isolate(p, d):
@@ -68,7 +70,7 @@ def refine(p):
 
         def too_small(i):
             d = test(i)
-            return d is None or TIP in d.reasons or LARGE in d.reasons or BORE in d.reasons
+            return d is None or any(r in d.reasons for r in (TIP, LARGE, BORE, STRENGTH))
 
         def not_too_large(i):
             d = test(i)

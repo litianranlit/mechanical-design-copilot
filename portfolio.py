@@ -4,6 +4,7 @@ from fractions import Fraction
 
 from advisor import exact, num
 from beam import Result, positive, _normal
+from load_cases import Checks, Response, STRENGTH, evaluate, governing, LIMITATIONS
 from planner import (Search, _rank, _height, Plan, MASS, TIP, DEEP, LARGE,
                      LIGHT, BALANCED, STIFF)
 
@@ -70,6 +71,7 @@ class Space:
     clearance: float | None = None
     pairs: tuple[tuple[str,str], ...] = ()
     bore: float | None = None
+    checks: Checks = Checks()
 
     def __post_init__(self):
         if not isinstance(self.search, Search) or self.search.lower is None:
@@ -95,6 +97,9 @@ class Space:
             positive("安装净宽（mm）", self.clearance)
         if self.bore is not None:
             positive("穿过内孔的圆形外径（mm）", self.bore)
+        if not isinstance(self.checks, Checks):
+            raise ValueError("请核对校核设置。")
+        self.checks.validate(m.name for m in self.materials)
         domain = {(m.name,k) for m in self.materials for k in self.shapes}
         if (type(self.pairs) is not tuple or len(self.pairs)>len(domain)
                 or any(type(pair) is not tuple or len(pair)!=2 or not all(type(x) is str for x in pair)
@@ -188,6 +193,7 @@ class Trial:
     reasons: tuple[str, ...]
     loss: Fraction | None = None
     efficient: bool = False
+    responses: tuple[Response, ...] = ()
 
     @property
     def width(self):
@@ -215,6 +221,20 @@ class Portfolio:
         return self.search.target(self.duty.limit)
 
     @property
+    def note(self):
+        checks = self.space.checks
+        if not checks.enabled:
+            return NOTE
+        scope = ("仅按所填屈服强度检查固定端名义弯曲正应力。" if checks.factor is not None
+                 else "未指定屈服强度，弯曲正应力仅供对照。")
+        return scope + LIMITATIONS
+
+    def margin(self, item):
+        if not item.responses:
+            return self.target - item.tip
+        return min(row.target-row.tip for row in item.responses)
+
+    @property
     def winner(self):
         return self.ranked[0] if self.ranked else None
 
@@ -231,7 +251,7 @@ class Portfolio:
         return sum(len(self.space.stocks_for(k.kind)) for k in self.invalid)
 
     def counts(self):
-        return {r: sum(r in d.reasons for d in self.rejected) for r in (TIP, MASS, WIDTH, BORE, DEEP, LARGE)}
+        return {r: sum(r in d.reasons for d in self.rejected) for r in (TIP, MASS, WIDTH, BORE, DEEP, LARGE, STRENGTH)}
 
     def alternatives(self):
         return Plan.alternatives(self)
@@ -256,11 +276,24 @@ class Portfolio:
         notes = []
         if self.winner:
             return notes
+        if self.space.checks.factor is not None:
+            blocked = [d for d in self.rejected if STRENGTH in d.reasons]
+            if blocked:
+                candidate = max(blocked, key=lambda d: (d.reasons == (STRENGTH,),
+                                                       min(r.factor for r in d.responses)))
+                worst = governing(candidate.responses)[1]
+                notes.append(f"{candidate.size} 在工况 {worst.index} 的弯曲安全系数约 {worst.factor:.7g}，"
+                             f"未达到 {num(self.space.checks.factor)}。可提高截面模量，再复核各工况。")
         for why, metric, unit in ((TIP, "tip", "mm 下挠"), (MASS, "mass", "kg 质量"),
                                   (WIDTH, "width", "mm 净宽")):
             other = min((d for d in self.rejected if d.reasons == (why,)),
                         key=lambda d: getattr(d, metric), default=None)
             if other:
+                if why == TIP and other.responses:
+                    worst = governing(other.responses)[0]
+                    notes.append(f"{other.size} 的工况 {worst.index} 下挠约 {worst.tip:.7g} mm，"
+                                 f"超过目标 {worst.target:.7g} mm。可增大截面二次矩。")
+                    continue
                 notes.append(f"其余条件不变，{other.size} 需要约 {float(getattr(other, metric)):.9g} {unit}。")
         if self.invalid:
             notes.append("部分尺寸无法形成有效截面。请减小壁厚或增大外尺寸。")
@@ -302,6 +335,9 @@ def optimize(duty: Duty, space=Space()):
     budget = exact(s.budget) if s.budget is not None else None
     length, force = exact(duty.length), exact(duty.force)
     moment, flex = force*length, force*length**3 / 3
+    checks = space.checks
+    terms = checks.prepare(duty, s) if checks.enabled else ()
+    strengths = dict(checks.yields)
     passed, rejected, invalid = [], [], []
     materials = sorted(space.materials, key=lambda m: (*BY_NAME, OWN).index(m.name))
     for section in _sections(space):
@@ -311,14 +347,22 @@ def optimize(duty: Duty, space=Space()):
         area, inertia = section.properties()
         _normal("面积", area)
         _normal("截面二次矩", inertia)
-        stress = _normal("最大弯曲正应力", moment * exact(section.h) / (2 * inertia))
+        base_stress = _normal("最大弯曲正应力", moment * exact(section.h) / (2 * inertia))
         for m in materials:
             if not space.allows(m, section.kind):
                 continue
             mass = exact(m.density) * area * length / 10**9
-            tip = flex / (exact(m.e_mpa) * inertia)
+            responses = ()
+            if terms:
+                responses = evaluate(terms, section.h, inertia, m.e_mpa, strengths.get(m.name), checks.factor)
+                tip = max(x.tip for x in responses)
+                stress = float(max(x.stress for x in responses))
+                too_flexible = any(x.tip > x.target for x in responses)
+            else:
+                tip = flex / (exact(m.e_mpa) * inertia)
+                stress, too_flexible = base_stress, tip > target
             reasons = []
-            if tip > target:
+            if too_flexible:
                 reasons.append(TIP)
             if budget is not None and mass > budget:
                 reasons.append(MASS)
@@ -330,7 +374,9 @@ def optimize(duty: Duty, space=Space()):
                 reasons.append(DEEP)
             if tip >= length:
                 reasons.append(LARGE)
+            if any(x.strength_failed for x in responses):
+                reasons.append(STRENGTH)
             row = Result(section.h, _normal("质量", mass), stress, _normal("下挠", tip))
-            trial = Trial(m, section, area, inertia, mass, tip, row, tuple(reasons))
+            trial = Trial(m, section, area, inertia, mass, tip, row, tuple(reasons), responses=responses)
             (rejected if reasons else passed).append(trial)
     return Portfolio(duty, space, _rank(passed, s.priority), tuple(rejected), tuple(invalid))

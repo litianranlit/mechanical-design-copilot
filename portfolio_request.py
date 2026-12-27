@@ -3,6 +3,7 @@ from dataclasses import dataclass, replace
 import re
 
 from design_query import NUM, compact_query
+import load_request
 from intake import read_number
 from plan_request import parse, normalize, requested, _read_widths, _MM
 from portfolio import (Space, CARDS, BY_NAME, STEEL, AL, INOX, OWN, SHAPES, RECT, BOX, PIPE, ROUND, I,
@@ -85,6 +86,8 @@ def complete_opening(prior,text):
 
 def joint_request(text, *, active=False):
     t = normalize(text)
+    if load_request.requested(t):
+        return True
     if t.startswith("新题:") or re.search("悬臂梁|集中力|载荷|梁长|弹性模量|密度", t):
         return False
     return bool(_JOINT.search(t) or _STRONG.search(t) or _ALL_PAIRS.search(t)
@@ -106,8 +109,11 @@ def choose(text, previous=Space(), *, own=None, use_ai=False):
     if not text.strip() or len(text) > 300 or "§" in text:
         raise ValueError("请用 300 字以内的短句说明材料与截面要求。")
     t = compact_query(text)
+    if load_request.requested(t):
+        return Choice(load_request.edit(t,previous),False)
     if _BAD.search(t):
-        raise ValueError("请直接列出要保留的材料或截面。当前只按质量和刚度筛选，不判断安全、成本或制造条件。")
+        raise ValueError("请单独列出要保留的材料或截面。要校核弯曲屈服，请另发安全系数与材料屈服强度。"
+                         "不判断整体安全、成本或制造条件。")
     if re.search(r"(?<![\d.])(?!6060)\d{4}(?:-?T\d+)?铝", t, re.I):
         raise ValueError("内置铝合金为 6060。其他牌号请用自定材料并填写对应的弹性模量与密度。")
     t = re.sub(r"(?<=钢)管(?!材)|(?<=铝)管(?!材)|(?<=铝合金)管(?!材)", "管材", t)
@@ -213,4 +219,6 @@ def choose(text, previous=Space(), *, own=None, use_ai=False):
     t = re.sub(r"(?<=,)截面(?=,|。|$)", "", t)
     t = re.sub(r"[,，]+", ",", t).strip(",。")
     intent = parse(t or "生成方案", previous.search, use_ai=use_ai)
+    if "materials" in new and previous.checks.factor is not None:
+        new["checks"] = previous.checks.subset({m.name for m in new["materials"]})
     return Choice(replace(previous, search=intent.search, **new), intent.inferred)

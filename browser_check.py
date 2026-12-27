@@ -113,6 +113,8 @@ def exercise(ws, folder, url):
             content = html_bytes(plan)
             assert verify_portfolio(content) == (plan,0)
             lines = len(plan.shortlist) + len(plan.leaders())
+            if plan.space.checks.enabled:
+                lines += (1+len(plan.space.checks.extra)) * (2 if plan.ranked else 1)
         else:
             content = report_html(plan).encode()
             assert verify_plan_report(content) == plan
@@ -211,7 +213,7 @@ def exercise(ws, folder, url):
         until(lambda: js(f"({element}).getAnimations({{subtree:true}}).every(a=>a.playState!=='running')"))
         box = js(f"({element}).getBoundingClientRect().toJSON()")
         clip = {key: box[key] for key in ("x", "y", "width", "height")}
-        data = call("Page.captureScreenshot", clip=dict(clip, scale=1 if name in ("advisor", "planner", "portfolio") else 1.5))["data"]
+        data = call("Page.captureScreenshot", clip=dict(clip, scale=1 if name in ("advisor", "planner", "portfolio", "cases") else 1.5))["data"]
         Path(f"docs/{name}.png").write_bytes(base64.b64decode(data))
 
     def replace_text(element, text, *, submit=True):
@@ -334,12 +336,14 @@ def exercise(ws, folder, url):
         button("复算并载入表单")
 
     call("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(folder))
-    height = 2100 if any(x in sys.argv for x in ("--advisor","--planner","--portfolio")) else (1160 if "--local-llm" in sys.argv else 1420)
+    height = 2300 if "--cases" in sys.argv else 2100 if any(x in sys.argv for x in ("--advisor","--planner","--portfolio")) else (1160 if "--local-llm" in sys.argv else 1420)
     call("Emulation.setDeviceMetricsOverride", width=1560, height=height, deviceScaleFactor=1, mobile=False)
     try:
         navigate(url)
         wait_for("解析到表单")
         if "--plan-print" in sys.argv:
+            from demo import case_example
+            check_plan_print(optimize(*case_example()),joint=True)
             for search in (Search(STIFF, 3, widths=(18,20,22), lower=20, upper=40),
                            Search(budget=2), Search(BALANCED, lower=.1, upper=200, step=.1)):
                 check_plan_print(generate(EXAMPLE, .5, search))
@@ -347,6 +351,44 @@ def exercise(ws, folder, url):
                           Space(Search(lower=.1,upper=600,widths=(20,),step=.1,count=20),
                                 CARDS[:1],(RECT,),())):
                 check_plan_print(optimize(Duty(600,50,.5),space),joint=True)
+            return
+        if "--cases" in sys.argv:
+            from demo import case_example
+            if "--local-llm" not in sys.argv and js("!!document.querySelector('.st-key-dialog_ai input:checked')"):
+                click("document.querySelector('.st-key-dialog_ai label')")
+                until(lambda: js("!document.querySelector('.st-key-dialog_ai input').checked"))
+            click("document.querySelector('.st-key-joint_active label')")
+            wait_for("载入三工况教学示例")
+            button("载入三工况教学示例")
+            wait_for("已载入三个独立工况")
+            button("确认并联合选型")
+            until(lambda: js("document.body.innerText.includes('本轮共 231 项，45 项入围')"),timeout=95)
+            if "--local-llm" in sys.argv:
+                wait_for("Qwen3-4B 组织解读")
+            wait_for("查看项 · 逐工况校核")
+            stable_point("document.querySelector('.st-key-j_html button')")
+            until(lambda: js("document.querySelector('.j-section img')?.naturalWidth > 0"))
+            capture_panel("cases","document.querySelector('.st-key-joint_results')")
+            send_turn("哪个工况控制设计","最大弯曲正应力来自工况 2",readonly=True)
+            p,i = download("下载联合选型单","joint-selection.html",keep=True)
+            assert i==0 and p==optimize(*case_example())
+            assert download("下载联合选型全表","joint-options.csv").encode("utf-8")==csv_bytes(p)
+            navigate()
+            wait_for("解析到表单")
+            if js("!!document.querySelector('.st-key-dialog_ai input:checked')"):
+                click("document.querySelector('.st-key-dialog_ai label')")
+                until(lambda: js("!document.querySelector('.st-key-dialog_ai input').checked"))
+            load_zip(folder / "joint-selection.html")
+            wait_for("联合选型单复算一致")
+            until(no_downloads)
+            button("确认并联合选型")
+            wait_for("查看项 · 逐工况校核")
+            assert download("下载联合选型单","joint-selection.html") == (p,0)
+            replace_text("document.querySelector('.st-key-lc_at_2 input')","610",submit=False)
+            until(no_downloads)
+            js("document.activeElement.blur()")
+            wait_for("集中力位置超出梁长")
+            print("三工况示例、强度校核、下载、重载与失效保护通过。",flush=True)
             return
         if "--portfolio" in sys.argv:
             if "--local-llm" not in sys.argv and js("!!document.querySelector('.st-key-dialog_ai input:checked')"):

@@ -19,6 +19,17 @@ HEIGHTS_MM = (20, 30, 40)
 MAX_DEFLECTION_MM = 0.5  # 练习：把这里改为 0.2，保存后重新运行。
 
 
+def case_example():
+    """供教学使用的假设材料。50 MPa 仅用于观察筛选边界变化。"""
+    from load_cases import Checks, Load, POINT, UNIFORM
+    from portfolio import Duty, OWN, Space, Stock
+
+    duty = Duty(600, 50, .5)
+    extra = (Load(POINT, 180, 1, 300), Load(UNIFORM, .2, .8))
+    material = Stock(OWN, 200000, 7850)
+    return duty, Space(materials=(material,), checks=Checks(extra, 2, ((OWN, 50),)))
+
+
 def _display(value, places):
     """优先对齐示例小数位，舍入改变数值时保留原值。"""
     compact = f"{value:.{places}f}"

@@ -42,6 +42,7 @@ def fresh_environment(folder, wheels):
         "--review", "把上一组的挠度上限改为 0.2 mm。", "--confirm", "--zip", "收紧上限.zip")
     run("空环境复算更新后的算例", 15, "report_check.py", "收紧上限.zip")
     run("空环境复算联合选型单", 20, "-S", "portfolio_report.py", "docs/joint693.html")
+    run("空环境复算三工况选型单", 20, "-S", "portfolio_report.py", "docs/cases231.html")
     run("空环境核对联合选型与几何文件", 30, "-S", "portfolio_audit.py", "--full", "--cases", "30")
     if wheels:
         # 借用调用方的 pip 安装到全新的环境，避免下载 pip 或依赖系统安装。
@@ -77,6 +78,7 @@ def verify(folder, args):
             run("Chrome 网页操作和下载", 180, "browser_check.py")
             run("多方案选择、恢复和触屏回填", 150, "browser_check.py", "--planner")
             run("联合选型、截面和实体下载、复算恢复与触屏改参", 150, "browser_check.py", "--portfolio")
+            run("三工况、强度筛选与报告重载", 150, "browser_check.py", "--cases")
             run("决策单窄屏和最大规模打印", 90, "browser_check.py", "--plan-print")
     run("近邻建议留出检查", 15, "-S", "local_tags.py")
     run("学习教程交互示例", 15, "-S", "-m", "doctest", "docs/learn.md")

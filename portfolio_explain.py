@@ -1,5 +1,6 @@
 """可核对的联合选型证据。每条比较同时指明固定条件与被改变的因素。"""
 from design_ai import compose_evidence
+from load_cases import summary as case_summary
 from plan_explain import contrast, criteria, rule
 from portfolio import CIRCULAR, HOLLOW, SHAPES, num
 
@@ -11,7 +12,13 @@ _TASK = """解释悬臂梁联合选型。按用户关心的问题确定三个段
 def conditions(p):
     gap = f"安装净宽 ≤ {num(p.space.clearance)} mm" if p.space.clearance else "安装净宽不限"
     bore = f"，封闭内孔可通过直径 {num(p.space.bore)} mm 的圆" if p.space.bore else ""
-    return criteria(p) + "，" + gap + bore + "。"
+    checks = p.space.checks
+    line = criteria(p)
+    if checks.extra:
+        line = line.replace("下挠 ≤", "工况 1 下挠 ≤") + f"，共 {1+len(checks.extra)} 个独立工况"
+    if checks.factor is not None:
+        line += f"，弯曲屈服安全系数 ≥ {num(checks.factor)}"
+    return line + "，" + gap + bore + "。"
 
 
 def coverage(p):
@@ -23,6 +30,8 @@ def coverage(p):
 
 
 def measures(d):
+    if len(d.responses) > 1:
+        return f"质量约 {d.mass:.7g} kg，最大下挠约 {d.tip:.7g} mm"
     return f"质量约 {d.mass:.7g} kg，下挠约 {d.tip:.7g} mm"
 
 
@@ -103,9 +112,11 @@ def facts(p):
         return {"结论": (("未找到满足所有限制的方案。",), (conditions(p),)),
                 "筛选": screen,
                 "建议": ((notes[0],), (notes[1] if len(notes)>1 else "未改变本轮限制。",))}
-    margin = p.target - best.tip
+    margin = p.margin(best)
     lead = (f"按{p.search.priority}推荐 {best.size}，{measures(best)}。",)
     spare = f"距下挠目标还剩约 {margin:.6g} mm。" if margin else "下挠恰好达到上限。"
+    if best.responses:
+        spare = case_summary(best.responses)
     comparison = tuple(substitutions(p,best))
     if not comparison:
         comparison = ("本轮无法在固定其他条件下单独替换材料、形式或缩小尺寸。",)

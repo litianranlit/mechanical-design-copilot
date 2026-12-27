@@ -8,6 +8,9 @@ from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
 SOURCES = (
+    "load_cases.py", "load_request.py", "load_view.py",
+    "tests/test_load_cases.py",
+    "docs/cases.png", "docs/load-cases.md", "docs/cases231.html", "docs/cases231.csv",
     "portfolio.py", "portfolio_request.py", "portfolio_audit.py",
     "portfolio_refine.py",
     "portfolio_explain.py", "portfolio_report.py", "portfolio_view.py", "profile_geometry.py",
