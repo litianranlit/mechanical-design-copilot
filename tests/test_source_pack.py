@@ -30,7 +30,8 @@ def test_source_archive_is_complete_and_repeatable(tmp_path, monkeypatch):
     assert tests == {name for name in SOURCES if name.startswith("tests/")}
 
 
-@pytest.mark.parametrize("name", ["README.md", "README.en.md", "docs/windows.md", "docs/learn.md"])
+@pytest.mark.parametrize("name", ["README.md", "README.en.md", "docs/windows.md", "docs/learn.md",
+                                  "docs/local-model.md", "docs/planner.md", "docs/portfolio.md"])
 def test_local_markdown_links_are_in_source_archive(name):
     document = ROOT / name
     links = re.findall(r"\]\(([^)]+)\)", document.read_text(encoding="utf-8"))

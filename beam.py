@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from fractions import Fraction
 from itertools import islice
-from math import isfinite
+from math import inf, isfinite, nextafter
 from sys import float_info
 
 
@@ -119,3 +119,19 @@ def compare(beam: Beam, heights_mm, max_deflection_mm: float):
     eligible = (r for r in rows if beam.excess_mm(r.height_mm, max_deflection_mm) <= 0)
     # ρ、L、b 全部相同且为正，质量严格正比于高度。
     return rows, min(eligible, key=lambda row: row.height_mm, default=None)
+
+
+def limit_steps(beam: Beam, rows: list[Result]) -> list[tuple[float, Result]]:
+    """固定本轮的梁和候选，按上限从严到宽，列出推荐发生变化的首个可填值。
+
+    表单把最短十进制表示作为输入。显示下挠若略小于精确值，直接回填
+    会仍然超限，所以要向上移动一个浮点数。相同入口只保留较轻的候选。
+    """
+    steps = {}
+    for row in sorted(rows, key=lambda r: r.height_mm):
+        start = row.deflection_mm
+        if beam.excess_mm(row.height_mm, start) > 0:
+            start = nextafter(start, inf)
+        if isfinite(start):
+            steps.setdefault(start, row)
+    return sorted(steps.items())

@@ -25,12 +25,20 @@ def pairs(phrase):
 def normalize(phrase):
     """只统一本工况中的常用同义词，保留方向、位置、否定词和限值语义。"""
     for pattern, word in (
-        ("夹持面|夹紧处|固定面|根部|固定端", "固支"), ("尖端|末端", "自由端"),
+        ("夹持面|夹持口|夹紧处|固定面|根部|固定端", "固支"), ("尖端|末端|最右端", "自由端"),
         ("左右方向|横向", "水平"), ("上下方向|竖向", "竖直"),
-        ("下移", "下沉"), ("间距", "距离"), ("横截面", "截面"),
+        ("下移", "下沉"), ("间距(?!离)", "距离"), ("横截面", "截面"),
     ):
         phrase = re.sub(pattern, word, phrase)
-    return phrase.replace("至", "到").removeprefix("从").removesuffix("为").removesuffix("可选")
+    # 只改写明确的测量关系。“至多”里的“至”不是两个位置之间的连接词。
+    phrase = re.sub(r"下沉量?至多", "下沉最多", phrase)
+    phrase = re.sub(r"下沉量?不得大于", "下沉不得超过", phrase)
+    phrase = re.sub(r"(固支|夹具)(?:量到|至)", r"\1到", phrase)
+    phrase = re.sub(r"(固支到(?:自由端|加载点)的?)水平距离", r"\1距离", phrase)
+    phrase = re.sub(r"截面在(水平|竖直)方向量得", r"截面沿\1方向的尺寸", phrase)
+    phrase = re.sub(r"截面(左右|上下)两侧之间的?距离", r"截面\1两侧距离", phrase)
+    phrase = re.sub(r"(水平|竖直)的截面尺寸", r"截面\1尺寸", phrase)
+    return re.sub(r"[为是]$", "", phrase.removeprefix("从")).removesuffix("可选")
 
 
 TRAINING = tuple((key, text, pairs(normalize(text))) for key, texts in EXAMPLES.items() for text in texts)
@@ -59,12 +67,12 @@ def nearest(gap, *, samples=TRAINING):
     # 新增的实义字可能改变方向、否定原值或描述公差。只容许少量连接词变化。
     if set(normalized) - set(normalize(example)) - set("从由为取是的可选按至到"):
         return None
-    if "不" in phrase and not re.search(r"不(?:得)?超过$", phrase):
+    if "不" in phrase and not re.search(r"不(?:得)?超过$", normalized):
         return None
     if first == "length_mm" and not re.search(r"(?:固支|夹具)到(?:自由端|加载点)", normalized):
         return None
     # 下沉量也可能是实测结果。必须出现明确的允许值语义。
-    if first == "max_deflection_mm" and not re.search(r"允许|不超过|不得超过|最多", phrase):
+    if first == "max_deflection_mm" and not re.search(r"允许|不超过|不得超过|最多", normalized):
         return None
     return first, example
 

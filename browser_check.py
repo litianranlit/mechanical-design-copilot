@@ -16,7 +16,12 @@ from urllib.request import build_opener, ProxyHandler
 from websockets.sync.client import connect
 
 from bundle import unpack
-from demo import PROMPT
+from demo import EXAMPLE, PROMPT
+from planner import BALANCED, STIFF, Search, generate
+from plan_report import verify_plan_report, plan_csv, report_html
+from portfolio import Duty, Space, CARDS, RECT, optimize
+from portfolio_report import verify as verify_portfolio, csv_bytes, html_bytes
+from profile_geometry import dxf, stl
 from report_check import verify
 from step_check import check_step
 
@@ -103,6 +108,30 @@ def exercise(ws, folder, url):
                 image = call("Page.captureScreenshot", captureBeyondViewport=True, clip=dict(clip, scale=1))
                 Path(f"docs/report-{selector}.png").write_bytes(base64.b64decode(image["data"]))
 
+    def check_plan_print(plan,*,joint=False):
+        if joint:
+            content = html_bytes(plan)
+            assert verify_portfolio(content) == (plan,0)
+            lines = len(plan.shortlist) + len(plan.leaders())
+        else:
+            content = report_html(plan).encode()
+            assert verify_plan_report(content) == plan
+            lines = plan.total
+        navigate("data:text/html;charset=utf-8;base64," + base64.b64encode(content).decode())
+        until(lambda: js("document.readyState==='complete' && document.querySelectorAll('tbody tr').length")
+              == lines)
+        call("Emulation.setEmulatedMedia", media="screen")
+        call("Emulation.setDeviceMetricsOverride", width=360, height=740, deviceScaleFactor=1, mobile=False)
+        assert js("document.documentElement.scrollWidth <= innerWidth")
+        call("Emulation.setEmulatedMedia", media="print")
+        call("Emulation.setDeviceMetricsOverride", width=1024, height=750, deviceScaleFactor=1, mobile=False)
+        assert js("""[...document.querySelectorAll('td,th')].every(e=>e.scrollWidth<=e.clientWidth+1)""")
+        pdf = base64.b64decode(call("Page.printToPDF", preferCSSPageSize=True, printBackground=False,
+                                    displayHeaderFooter=False)["data"])
+        pages = len(re.findall(rb"/Type */Page\b", pdf))
+        assert pdf.startswith(b"%PDF-") and pages >= max(1, lines//40), pages
+        print(f"决策单 {plan.total} 项，{len(plan.ranked)} 项入围，打印 {pages} 页。", flush=True)
+
     def wait_for(text):
         try:
             until(lambda: text in js("document.body.innerText"))
@@ -174,6 +203,17 @@ def exercise(ws, folder, url):
             dest.mkdir(exist_ok=True)
             (dest / (name + ".png")).write_bytes(base64.b64decode(call("Page.captureScreenshot")["data"]))
 
+    def capture_panel(name, element):
+        if "--screens" not in sys.argv and "--trial-screens" not in sys.argv:
+            return
+        js(f"({element}).scrollIntoView({{block:'center',behavior:'instant'}})")
+        # 展开动画结束后，只截取本轮要展示的控件。
+        until(lambda: js(f"({element}).getAnimations({{subtree:true}}).every(a=>a.playState!=='running')"))
+        box = js(f"({element}).getBoundingClientRect().toJSON()")
+        clip = {key: box[key] for key in ("x", "y", "width", "height")}
+        data = call("Page.captureScreenshot", clip=dict(clip, scale=1 if name in ("advisor", "planner", "portfolio") else 1.5))["data"]
+        Path(f"docs/{name}.png").write_bytes(base64.b64decode(data))
+
     def replace_text(element, text, *, submit=True):
         mouse_click(*stable_point(element))
         until(lambda: js(f"document.activeElement===({element})"))
@@ -213,6 +253,20 @@ def exercise(ws, folder, url):
         wait_for("需求已修改")
         until(no_downloads)
         button("解析到表单")
+
+    def send_turn(text, response, timeout=12, *, readonly=False):
+        target = "document.querySelector('.st-key-thread_panel textarea')"
+        until(lambda: js(f"!!{target} && !({target}).value"))
+        replace_text(target, text, submit=False)
+        for event in ("keyDown", "keyUp"):
+            call("Input.dispatchKeyEvent", type=event, key="Enter", code="Enter", windowsVirtualKeyCode=13)
+        until(lambda: response in js("document.querySelector('.st-key-thread_panel')?.innerText || ''"),
+              timeout=timeout)
+        if readonly:
+            until(lambda: not no_downloads())
+        else:
+            until(no_downloads)
+        print("对话通过", text, response, flush=True)
 
     def close_tags():
         if "回放到表单" in js("document.body.innerText"):
@@ -261,6 +315,10 @@ def exercise(ws, folder, url):
             verify(html, curve=curve, step=step)
             return html, curve, step
         content = raw.decode("utf-8")
+        if filename == "design-plan.html":
+            return verify_plan_report(raw)
+        if filename == "joint-selection.html":
+            return verify_portfolio(raw)
         if filename.endswith(".html"):
             verify(content)
         return content
@@ -276,13 +334,231 @@ def exercise(ws, folder, url):
         button("复算并载入表单")
 
     call("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(folder))
-    call("Emulation.setDeviceMetricsOverride", width=1560, height=1420, deviceScaleFactor=1, mobile=False)
+    height = 2100 if any(x in sys.argv for x in ("--advisor","--planner","--portfolio")) else (1160 if "--local-llm" in sys.argv else 1420)
+    call("Emulation.setDeviceMetricsOverride", width=1560, height=height, deviceScaleFactor=1, mobile=False)
     try:
         navigate(url)
         wait_for("解析到表单")
+        if "--plan-print" in sys.argv:
+            for search in (Search(STIFF, 3, widths=(18,20,22), lower=20, upper=40),
+                           Search(budget=2), Search(BALANCED, lower=.1, upper=200, step=.1)):
+                check_plan_print(generate(EXAMPLE, .5, search))
+            for space in (Space(), Space(clearance=1),
+                          Space(Search(lower=.1,upper=600,widths=(20,),step=.1,count=20),
+                                CARDS[:1],(RECT,),())):
+                check_plan_print(optimize(Duty(600,50,.5),space),joint=True)
+            return
+        if "--portfolio" in sys.argv:
+            if "--local-llm" not in sys.argv and js("!!document.querySelector('.st-key-dialog_ai input:checked')"):
+                click("document.querySelector('.st-key-dialog_ai label')")
+                until(lambda: js("!document.querySelector('.st-key-dialog_ai input').checked"))
+            send_turn("联合选型，宽20 mm，高20到40 mm，壁厚1、2、3 mm，质量优先","可以指定材料")
+            button("确认并联合选型")
+            until(lambda: js("document.body.innerText.includes('本轮共 693 项，111 项入围')"),timeout=95)
+            if "--local-llm" in sys.argv:
+                wait_for("Qwen3-4B 组织解读")
+            stable_point("document.querySelector('.st-key-j_html button')")
+            until(lambda: js("!!document.querySelector('.st-key-joint_mesh canvas')"))
+            until(lambda: js("document.querySelector('.j-section img')?.naturalWidth > 0"))
+            capture_panel("portfolio","document.querySelector('.st-key-joint_results')")
+            send_turn("为什么不选铝合金","总排名第 31 名",readonly=True)
+            button("精细搜索至 0.1 mm")
+            wait_for("6,633 项")
+            wait_for("38.9 × t2 mm")
+            send_turn("比较第3和第1名","第 3 名",readonly=True)
+            wait_for("查看项与")
+            plan,selected = download("下载联合选型单","joint-selection.html",keep=True)
+            assert plan.total == 693 and len(plan.ranked)==111 and selected==2
+            assert download("下载联合选型全表","joint-options.csv").encode("utf-8") == csv_bytes(plan)
+            section = plan.ranked[selected].section
+            assert download("下载查看项截面 DXF","section-3.dxf").encode("ascii")==dxf(section)
+            assert download("下载查看项实体 STL","beam-3.stl").encode("ascii")==stl(section,600)
+            print("联合选型、追问与四份下载逐项核对通过。",flush=True)
+            navigate()
+            wait_for("解析到表单")
+            if js("!!document.querySelector('.st-key-dialog_ai input:checked')"):
+                click("document.querySelector('.st-key-dialog_ai label')")
+                until(lambda: js("!document.querySelector('.st-key-dialog_ai input').checked"))
+            load_zip(folder / "joint-selection.html")
+            wait_for("联合选型单复算一致")
+            until(no_downloads)
+            button("确认并联合选型")
+            wait_for("查看项与")
+            assert download("下载联合选型单","joint-selection.html") == (plan,selected)
+            call("Emulation.setDeviceMetricsOverride",width=360,height=740,deviceScaleFactor=1,mobile=True)
+            call("Emulation.setTouchEmulationEnabled",enabled=True,maxTouchPoints=1)
+            until(lambda: js("innerWidth===360"))
+            until(lambda: js("""[...document.querySelectorAll('.j-lead,.st-key-j_html button,.st-key-joint_mesh')]
+                .every(el=>el.getBoundingClientRect().right<=innerWidth+1 && el.getBoundingClientRect().left>=0)"""))
+            budget = "document.querySelector('.st-key-j_budget input')"
+            replace_text(budget,"0.2",submit=False)
+            until(no_downloads)
+            js("document.activeElement.blur()")
+            until(lambda: js("!document.querySelector('.st-key-joint_results')"))
+            tap_element("document.querySelector('.st-key-joint_generate button')")
+            wait_for("本轮没有满足全部约束的方案")
+            assert not js("!!document.querySelector('.st-key-j_stl')")
+            print("联合选型单重载、窄屏修改、无解和过期下载检查通过。",flush=True)
+            return
+        if "--planner" in sys.argv:
+            if "--local-llm" not in sys.argv and js("!!document.querySelector('.st-key-dialog_ai input:checked')"):
+                click("document.querySelector('.st-key-dialog_ai label')")
+                until(lambda: js("!document.querySelector('.st-key-dialog_ai input').checked"))
+            button("确认并计算")
+            wait_for("打包下载 ZIP")
+            send_turn("生成5个方案，宽18、20、22 mm，高20到40 mm，质量不超过3 kg，刚度优先",
+                      "已验证 63 项，13 项入围", timeout=95, readonly=True)
+            if "--local-llm" in sys.argv:
+                wait_for("Qwen3-4B 组织解读")
+            wait_for("采用 18 × 35 mm")
+            stable_point("document.querySelector('.st-key-plan_html button')")
+            capture_panel("planner", "document.querySelector('.st-key-planner').closest('[data-testid=stExpander]')")
+            plan = download("下载选型决策单", "design-plan.html", keep=True)
+            assert plan.total == 63 and len(plan.ranked) == 13 and plan.winner.size == "18 × 35 mm"
+            assert download("下载全部方案 CSV", "design-options.csv").encode("utf-8") == plan_csv(plan)
+            assert "最轻方案为 30.0 mm" in download()
+            button("采用 18 × 35 mm")
+            wait_for("只保留这一项")
+            until(no_downloads)
+            button("确认以上参数并计算")
+            wait_for("推荐高度 35.0 mm")
+            wait_for("打包下载 ZIP")
+            html, _, _ = download("打包下载 ZIP", "beam-h35.0mm-limit0.5mm.zip")
+            assert "多方案第 1 名" in html
+            button("撤回上句")
+            wait_for("确认以上参数并计算")
+            original = js("document.querySelector('.st-key-heights_mm input').value")
+            assert [float(n) for n in original.split(",")] == [20, 30, 40]
+            assert float(js("document.querySelector('.st-key-width_mm input').value")) == 20
+            until(no_downloads)
+            navigate()
+            wait_for("解析到表单")
+            if "--local-llm" not in sys.argv and js("!!document.querySelector('.st-key-dialog_ai input:checked')"):
+                click("document.querySelector('.st-key-dialog_ai label')")
+                until(lambda: js("!document.querySelector('.st-key-dialog_ai input').checked"))
+            load_zip(folder / "design-plan.html")
+            wait_for("决策单复算一致")
+            until(no_downloads)
+            assert js("document.querySelector('.st-key-heights_mm input').value") == ""
+            assert js("document.querySelector('.st-key-plan_budget input').value") == "3"
+            assert js("document.querySelector('.st-key-plan_widths input').value") == "18, 20, 22"
+            button("确认条件并生成方案")
+            until(lambda: js("document.body.innerText.includes('采用 18 × 35 mm')"), timeout=90)
+            print("刷新后恢复选型决策单并重新生成通过。", flush=True)
+            # 直接触摸操作，检查已有下载、无解、重算、采用和正式结果之间不会串用。
+            call("Emulation.setDeviceMetricsOverride", width=360, height=740, deviceScaleFactor=1, mobile=True)
+            call("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=1)
+            until(lambda: js("innerWidth===360"))
+            until(lambda: js("""[...document.querySelectorAll('.plan-summary,.choices,.st-key-plan_use button')]
+                .every(el=>el.getBoundingClientRect().right<=innerWidth+1 && el.getBoundingClientRect().left>=0)"""))
+            if js("!!document.querySelector('.st-key-dialog_ai input:checked')"):
+                tap_element("document.querySelector('.st-key-dialog_ai label')")
+                until(lambda: js("!document.querySelector('.st-key-dialog_ai input').checked"))
+            budget = "document.querySelector('.st-key-plan_budget input')"
+            replace_text(budget, "2", submit=False)
+            until(no_downloads)
+            js("document.activeElement.blur()")
+            until(lambda: js("!document.querySelector('.st-key-plan_results')"))
+            tap_element("document.querySelector('.st-key-plan_generate button')")
+            wait_for("不推荐任何一项")
+            assert not js("!!document.querySelector('.st-key-plan_use button')")
+            replace_text(budget, "3")
+            until(no_downloads)
+            tap_element("document.querySelector('.st-key-plan_generate button')")
+            wait_for("采用 18 × 35 mm")
+            # 带帮助文字的按钮还包含一个隐藏的提示控件，按实际可见标签点击。
+            tap_element("[...document.querySelectorAll('.st-key-plan_use button')].find(b=>b.offsetWidth>0 && b.offsetHeight>0)")
+            wait_for("只保留这一项")
+            until(no_downloads)
+            tap_element("document.querySelector('.st-key-confirm_preview button')")
+            wait_for("推荐高度 35.0 mm")
+            print("360 像素触屏预算编辑、无解拦截、重新生成与采用复算通过。", flush=True)
+            print("多方案生成、排名、决策单和全量 CSV、采用、下载包复算和撤回通过。", flush=True)
+            return
+        if "--advisor" in sys.argv:
+            button("确认并计算")
+            wait_for("打包下载 ZIP")
+            send_turn("质量不超过 3 kg，怎么减小下挠？", "试算高度 31 mm", timeout=90, readonly=True)
+            if "--local-llm" in sys.argv:
+                wait_for("Qwen3-4B 组织解读")
+            wait_for("推荐高度 30.0 mm")
+            assert "最轻方案为 30.0 mm" in download()
+            click("[...document.querySelectorAll('summary')].find(e=>e.textContent.includes('设计助手'))")
+            wait_for("预算内该步长允许的最高截面")
+            until(lambda: js("document.querySelectorAll('.study-bars .measure').length===6"))
+            wait_for("超出质量上限")
+            if "--trial-screens" in sys.argv:
+                # 展开动画和脚本重排后再以最后一个控件定位截图。
+                stable_point("document.querySelector('.st-key-study_explain button')")
+                time.sleep(.5)
+            capture_panel("advisor", "document.querySelector('.st-key-study').closest('[data-testid=stExpander]')")
+            button("把 31 mm 加入候选")
+            wait_for("新增候选高度 31.0 mm")
+            until(no_downloads)
+            button("确认以上参数并计算")
+            wait_for("共 4 项")
+            wait_for("推荐高度 30.0 mm")
+            wait_for("打包下载 ZIP")
+            html, _, _ = download("打包下载 ZIP", "beam-h30.0mm-limit0.5mm.zip")
+            assert "新增 31.0 mm" in html
+            print("设计助手、确认后回填和下载复算通过。", flush=True)
+            return
+        if "--dialogue" in sys.argv:
+            button("确认并计算")
+            wait_for("打包下载 ZIP")
+            send_turn("改成 25 mm", "指哪一项")
+            assert js("document.querySelector('.st-key-calculate button').disabled")
+            send_turn("宽度", "→ 25.0 mm")
+            send_turn("载荷增加 10 N", "→ 60.0 N")
+            button("撤回上句")
+            until(lambda: js("Number(document.querySelector('.st-key-force_n input').value)===50"))
+            if "--local-llm" in sys.argv:
+                send_turn("露在夹具外面的那一段改成 55 cm", "Qwen3-4B 辅助识别", timeout=90)
+                wait_for("长度 550.0 mm")
+                capture_panel("dialogue", "document.querySelector('.st-key-thread_panel')")
+                button("撤回上句")
+                until(lambda: js("Number(document.querySelector('.st-key-length_mm input').value)===600"))
+            send_turn("挠度上限改成 0.2 mm", "→ 0.2 mm")
+            button("确认以上参数并计算")
+            wait_for("推荐高度 40.0 mm")
+            html, _, step = download("打包下载 ZIP", "beam-h40.0mm-limit0.2mm.zip")
+            assert "对话第 2 轮" in html and check_step(step, 600, 25, 40) == 600000
+            button("新建对话")
+            wait_for("请告诉我伸出长度")
+            send_turn("65", "用什么单位")
+            send_turn("cm", "→ 650.0 mm")
+            wait_for("请告诉我水平宽度")
+            print("对话修改、撤回、下载复算和新题追问通过。", flush=True)
+            return
+        if "--local-llm" in sys.argv:
+            # 单独选择本机模型验收。标准回归在无模型的干净副本中也能运行。
+            wait_for("载入 AI 示例")
+            button("载入 AI 示例")
+            wait_for("需求已修改")
+            assert no_downloads()
+            button("本地 AI 解析")
+            until(lambda: "Qwen3-4B 本机推理完成" in js("document.body.innerText"), timeout=90)
+            wait_for("Qwen3-4B · 模型标注 · 原文 · 60 cm")
+            wait_for("长度 600.0 mm")
+            assert no_downloads()
+            snapshot("local-model")
+            button("确认以上参数并计算")
+            wait_for("推荐高度 30.0 mm")
+            wait_for("打包下载 ZIP")
+            html, _, step = download("打包下载 ZIP", "beam-h30.0mm-limit0.5mm.zip")
+            assert "最轻方案为 30.0 mm" in html
+            assert check_step(step, 600, 20, 30) == 360000
+            print("本机模型、来源核对、确认计算与下载复算通过。", flush=True)
+            return
         button("解析到表单")
         wait_for("60 cm")
         wait_for("原文")
+        until(lambda: js("""(()=>{const img=document.querySelector('.beam-preview img');
+            if (!img?.complete || !img.naturalWidth) return false;
+            const svg=atob(img.src.split(',')[1]);
+            return svg.includes('F = 50.0 N') && svg.includes('h = 20.0 mm')})()"""))
+        assert no_downloads()
+        capture_panel("review", "document.querySelector('.st-key-review')")
         button("确认并计算")
         wait_for("推荐高度 30.0 mm")
         wait_for("下载 HTML 计算书")
@@ -529,6 +805,23 @@ def exercise(ws, folder, url):
                 assert html.count("<polyline") == 1 and "推荐" not in html
                 assert "当前查看高度 40.0 mm" in html
                 assert "无符合条件的方案" in html and "0.06875 mm" in html
+        # 试算只填写上限，必须撤掉旧结果，重新确认后再生成下载。
+        expander = """[...document.querySelectorAll('summary')].find(e=>e.textContent.includes('改变挠度上限'))"""
+        click(expander)
+        wait_for("试用 0.16875 mm")
+        until(lambda: js("""document.querySelector('.limit-window [aria-current=true]')?.innerText.includes('30.0 mm')
+            && document.querySelectorAll('.limit-window tbody tr').length===4"""))
+        stable_point("[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='试用 0.16875 mm')")
+        capture_panel("limits", "document.querySelector('.limit-window').closest('[data-testid=stExpander]')")
+        button("试用 0.16875 mm")
+        wait_for("上限从 0.4 mm 改为 0.16875 mm")
+        until(no_downloads)
+        button("确认以上参数并计算")
+        wait_for("推荐高度 40.0 mm")
+        wait_for("下载 HTML 计算书")
+        trial = download()
+        assert "临界上限试算" in trial and "δ ≤ 0.16875 mm" in trial and "最轻方案为 40.0 mm" in trial
+        print("临界上限区间、回填、确认及下载通过", flush=True)
         enter_request("我想做个能扛 5 公斤的支架。")
         wait_for("悬挂质量还是指定力值")
         assert js("[...document.querySelectorAll('input[type=text]')].filter(e=>e.value).length===0")
@@ -650,7 +943,7 @@ def exercise(ws, folder, url):
         button("确认并计算")
         wait_for("共 50 项")
         wait_for("当前查看　h = 28.0 mm")
-        picker = "document.querySelector('[data-testid=stSelectbox] input')"
+        picker = "document.querySelector('[class*=\"st-key-height_picker_\"] input')"
         until(lambda: js(f"!!{picker}"))
         click(picker)
         call("Input.insertText", text="50.0 mm")
@@ -735,6 +1028,8 @@ def exercise(ws, folder, url):
         wait_for("长度 600.0 mm")
         wait_for("弹性模量 200000.0 MPa")
         wait_for("自由端下挠 ≤ 0.5 mm")
+        assert js("""(()=>{const box=document.querySelector('.beam-preview img').getBoundingClientRect();
+                    return box.width>0 && box.left>=0 && box.right<=innerWidth})()""")
         tap_element("document.querySelector('.st-key-confirm_preview button')")
         wait_for("推荐高度 30.0 mm")
         wait_for("下载 HTML 计算书")
@@ -752,6 +1047,16 @@ def exercise(ws, folder, url):
         verify(narrow_html, curve=narrow_csv, step=narrow_step)
         assert narrow_html == sorted_html and narrow_csv == sorted_csv
         print("360 像素窄屏首次加载、触屏核对、选高与 ZIP 下载一致", flush=True)
+        tap_element(expander)
+        wait_for("试用 1.35 mm")
+        assert js("""(()=>{const table=document.querySelector('.limit-window');
+                    return table.scrollWidth<=table.clientWidth+1})()""")
+        tap_element("[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='试用 1.35 mm')")
+        wait_for("上限从 0.5 mm 改为 1.35 mm")
+        until(no_downloads)
+        tap_element("document.querySelector('.st-key-confirm_preview button')")
+        wait_for("推荐高度 20.0 mm")
+        print("360 像素临界值触屏回填和重新确认通过", flush=True)
         replace_text("document.querySelector('.st-key-request textarea')", example)
         wait_for("需求已修改")
         tap_element("document.querySelector('.st-key-open_tags button')")

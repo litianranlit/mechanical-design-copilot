@@ -3,6 +3,8 @@
 *.py text eol=lf
 *.md text eol=lf
 *.step text eol=lf
+*.stl text eol=lf
+*.dxf text eol=crlf
 *.html text eol=lf
 *.csv text eol=crlf
 *.zip binary

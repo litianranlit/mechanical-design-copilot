@@ -3,7 +3,7 @@ from math import inf, nan, nextafter
 
 import pytest
 
-from beam import Beam, calculate, compare
+from beam import Beam, calculate, compare, limit_steps
 
 BEAM = Beam(length_mm=600, width_mm=20, force_n=50, e_mpa=200000, density_kg_m3=7850)
 HEIGHTS = [20, 30, 40]
@@ -68,3 +68,19 @@ def test_no_candidates():
 def test_arithmetic_range(height):
     with pytest.raises(ValueError):
         calculate(BEAM, height)
+
+
+def test_limit_steps_are_sorted_by_limit_not_input_order():
+    rows, _ = compare(BEAM, [30, 20, 40], 0.1)
+    assert limit_steps(BEAM, rows) == [(0.16875, rows[2]), (0.4, rows[0]), (1.35, rows[1])]
+
+
+@pytest.mark.parametrize("heights", [[17], [40, 17, 33.5, 30], list(range(50, 0, -1))])
+def test_every_limit_step_and_its_predecessor(heights):
+    rows, previous = compare(BEAM, heights, 1e-10)
+    assert previous is None
+    for limit, winner in limit_steps(BEAM, rows):
+        assert compare(BEAM, heights, nextafter(limit, 0))[1] == previous
+        assert compare(BEAM, heights, limit)[1] == winner
+        previous = winner
+    assert previous.height_mm == min(heights)

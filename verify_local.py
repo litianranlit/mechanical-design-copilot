@@ -41,6 +41,8 @@ def fresh_environment(folder, wheels):
     run("空环境沿用算例并修改上限", 15, "launcher.py", "demo", "--previous", "核对 40.zip",
         "--review", "把上一组的挠度上限改为 0.2 mm。", "--confirm", "--zip", "收紧上限.zip")
     run("空环境复算更新后的算例", 15, "report_check.py", "收紧上限.zip")
+    run("空环境复算联合选型单", 20, "-S", "portfolio_report.py", "docs/joint693.html")
+    run("空环境核对联合选型与几何文件", 30, "-S", "portfolio_audit.py", "--full", "--cases", "30")
     if wheels:
         # 借用调用方的 pip 安装到全新的环境，避免下载 pip 或依赖系统安装。
         pip = ("-m", "pip", "--isolated", "--disable-pip-version-check", "--no-cache-dir",
@@ -59,16 +61,23 @@ def verify(folder, args):
     if not args.fresh:
         skip = ("--ignore=tests/test_web.py", "--ignore=tests/test_geometry.py") if args.core else ()
         with TemporaryDirectory(dir=folder, prefix="test-work-") as scratch:
-            run("核心测试" if args.core else "自动化测试", 95, "-m", "pytest", "-q", "tests",
+            run("核心测试" if args.core else "自动化测试", 150, "-m", "pytest", "-q", "tests",
                 "--tb=short", "-p", "no:cacheprovider", "-c", "pytest.ini", "--confcutdir=.",
                 "--basetemp", str(Path(scratch) / "cases"), *skip)
         if args.test or args.core:
             return
         run("数值范围、独立积分和下载包回放", 120, "-S", "numeric_audit.py", "--bundles")
+        run("多方案筛选、非支配集与逐项排名", 60, "-S", "planner_audit.py")
+        run("整题生成、选型决策单和采用后复算", 60, "-S", "planner_audit.py", "--full", "--cases", "80")
+        run("多材料、多截面联合枚举与独立复算", 60, "-S", "portfolio_audit.py")
+        run("联合选型中文解析与四类文件回读", 60, "-S", "portfolio_audit.py", "--full", "--cases", "100")
         if args.mixed:
             run("多候选中文需求与下载包回放", 150, "-S", "numeric_audit.py", "--mixed")
         if args.browser:
             run("Chrome 网页操作和下载", 180, "browser_check.py")
+            run("多方案选择、恢复和触屏回填", 150, "browser_check.py", "--planner")
+            run("联合选型、截面和实体下载、复算恢复与触屏改参", 150, "browser_check.py", "--portfolio")
+            run("决策单窄屏和最大规模打印", 90, "browser_check.py", "--plan-print")
     run("近邻建议留出检查", 15, "-S", "local_tags.py")
     run("学习教程交互示例", 15, "-S", "-m", "doctest", "docs/learn.md")
     run("随附 ZIP 复算", 15, "-S", "report_check.py", "docs/beam40.zip", "--details")

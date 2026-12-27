@@ -8,7 +8,7 @@ import verify_local
 
 
 @pytest.mark.parametrize("failure,reason", [
-    (subprocess.TimeoutExpired(["pytest"], 95), "超时"),
+    (subprocess.TimeoutExpired(["pytest"], 150), "超时"),
     (subprocess.CalledProcessError(2, ["pytest"]), "退出码 2"),
 ])
 def test_verifier_cleans_up_on_failure(tmp_path, monkeypatch, capsys, failure, reason):
@@ -17,7 +17,7 @@ def test_verifier_cleans_up_on_failure(tmp_path, monkeypatch, capsys, failure, r
     def fail(command, *, cwd, timeout, check, env):
         calls.append(command)
         assert command[0] == sys.executable and "pytest" in command
-        assert timeout == 95 and check and cwd.parent == tmp_path
+        assert timeout == 150 and check and cwd.parent == tmp_path
         raise failure
 
     monkeypatch.setattr(verify_local, "ROOT", tmp_path)
@@ -38,7 +38,7 @@ def test_isolate_pytest_and_limit_scope(tmp_path, monkeypatch, mode):
 
     def run(command, *, cwd, timeout, check, env):
         calls.append(command)
-        assert timeout == 95 and check and cwd == tmp_path
+        assert timeout == 150 and check and cwd == tmp_path
         assert not {"PYTHONPATH", "PYTEST_ADDOPTS", "PYTEST_PLUGINS"}.intersection(env)
         assert env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] == "1"
         assert "pytest.ini" in command and "--confcutdir=." in command
@@ -94,6 +94,8 @@ def test_new_interpreter_used_for_every_stage(tmp_path, monkeypatch, wheels):
     monkeypatch.setattr(sys, "argv", ["verify_local.py", *options])
     assert verify_local.main() == 0
     assert "venv" in calls[0] and "--confirm" in calls[1] and "report_check.py" in calls[2]
+    assert any("portfolio_report.py" in c and "docs/joint693.html" in c for c in calls)
+    assert any("portfolio_audit.py" in c and "--full" in c for c in calls)
     assert "docs/beam30.step" in calls[-1]
     for arg in ("install", "check", "doctor", "pytest", "browser_check.py", "--mixed"):
         assert any(arg in c for c in calls) == wheels

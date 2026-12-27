@@ -9,6 +9,218 @@ from demo import EXAMPLE, HEIGHTS_MM
 from views import geometry, curve, report
 
 
+def plan_say(page, message):
+    page.chat_input(key="turn_input").set_value(message).run()
+    assert not page.exception, page.exception
+
+
+def test_model_preference_is_confirmed_before_reranking(page,monkeypatch):
+    import local_llm
+    monkeypatch.setattr(local_llm,"installed",lambda:True)
+    monkeypatch.setattr(local_llm,"compose",lambda *args:"减小下挠")
+    plan_say(page,"联合选型，钢圆管和铝矩形管")
+    page.button(key="joint_generate").click().run()
+    plan_say(page,"希望端头别塌")
+    assert page.session_state.joint_inferred
+    assert "joint_result" not in page.session_state and not page.get("download_button")
+    assert page.session_state.joint_space.search.priority=="刚度优先"
+    page.button(key="joint_generate").click().run()
+    assert page.session_state.joint_result[1].total==126
+
+
+def test_joint_missing_bore_and_direct_answer(page,monkeypatch):
+    import local_llm
+    monkeypatch.setattr(local_llm,"installed",lambda:False)
+    plan_say(page,"只用结构钢，梁内需要走线")
+    assert "内孔" in page.session_state.joint_error
+    plan_say(page,"18 mm")
+    page.button(key="joint_generate").click().run()
+    p=page.session_state.joint_result[1]
+    assert p.space.bore==18 and len(p.space.materials)==1 and p.winner.section.opening>=18
+    plan_say(page,"内孔不限")
+    assert not page.session_state.joint_result[1].space.bore
+
+
+def test_stock_pair_controls(page,monkeypatch):
+    import local_llm
+    monkeypatch.setattr(local_llm,"installed",lambda:False)
+    plan_say(page,"只有钢圆管和铝矩形管")
+    assert page.checkbox(key="j_pair_mode").value
+    page.button(key="joint_generate").click().run()
+    assert page.session_state.joint_result[1].total==126
+    page.multiselect(key="j_pairs").set_value([]).run()
+    assert page.error and not page.get("download_button")
+    page.checkbox(key="j_pair_mode").uncheck().run()
+    page.button(key="joint_generate").click().run()
+    assert page.session_state.joint_result[1].total==252
+
+
+def test_fine_selection_is_separate_and_reversible(page,monkeypatch):
+    import local_llm
+    monkeypatch.setattr(local_llm,"installed",lambda:False)
+    plan_say(page,"联合选型，质量上限706克")
+    page.button(key="joint_generate").click().run()
+    assert not page.session_state.joint_result[1].winner
+    plan_say(page,"细化尺寸")
+    assert page.session_state.joint_fine.light.section.h==38.9
+    assert len(page.get("download_button"))==2
+    page.button(key="fine_light").click().run()
+    assert not page.get("download_button")
+    page.button(key="joint_generate").click().run()
+    p=page.session_state.joint_result[1]
+    assert p.total==1 and p.winner.section.h==38.9 and len(page.get("download_button"))==4
+    page.button(key="j_undo").click().run()
+    assert page.session_state.joint_space.size==693
+    assert "joint_result" not in page.session_state and not page.get("download_button")
+
+
+def test_portfolio_controls_no_stale_rank_or_download(page,monkeypatch):
+    import local_llm
+    from portfolio import PIPE, STIFF
+    monkeypatch.setattr(local_llm,"installed",lambda:False)
+    plan_say(page,"钢和铝合金，矩形管和圆管，壁厚1、2mm，质量优先")
+    assert not page.get("download_button")
+    page.button(key="joint_generate").click().run()
+    p=page.session_state.joint_result[1]
+    assert len(page.get("download_button"))==4 and p.total==168
+    plan_say(page,"比较第3和第1名")
+    assert page.session_state.joint_rank==2 and "质量" in page.session_state.joint_note
+    plan_say(page,"为什么不选铝合金")
+    assert page.session_state.joint_result[1]==p and page.session_state.joint_rank==2
+    assert "没有入围项" in page.session_state.joint_note
+    plan_say(page,"改成刚度优先")
+    assert page.session_state.joint_result[1].search.priority==STIFF
+    plan_say(page,"只用铝合金，圆管，质量不超过0.15kg")
+    assert page.session_state.joint_result[1].space.shapes==(PIPE,)
+    assert not page.session_state.joint_result[1].winner and len(page.get("download_button"))==2
+    page.button(key="j_undo").click().run()
+    assert page.session_state.joint_space.materials==p.space.materials and not page.get("download_button")
+    page.button(key="joint_generate").click().run()
+    plan_say(page,"只用铝合金，强度优先")
+    assert page.button(key="joint_generate").disabled and not page.get("download_button")
+    page.text_input(key="j_budget").set_value("1.2").run()
+    page.button(key="joint_generate").click().run()
+    assert page.session_state.joint_result[1].search.budget==1.2
+    page.text_input(key="force_n").set_value("120").run()
+    assert "joint_result" not in page.session_state and not page.get("download_button")
+    page.toggle(key="joint_active").set_value(False).run()
+    page.button(key="calculate").click().run()
+    assert not page.exception and len(page.get("download_button"))==4
+
+
+@pytest.mark.parametrize("mode",["chat","parse"])
+def test_portfolio_needs_only_load_length_and_limit(page,monkeypatch,mode):
+    import local_llm
+    monkeypatch.setattr(local_llm,"installed",lambda:False)
+    text=("悬臂梁，左端固定，伸出600mm，自由端竖直向下集中力50N，下挠上限0.5mm。"
+          "联合选型，结构钢和铝合金，工字形，宽20毫米，高20到45mm")
+    if mode=="chat":
+        plan_say(page,text)
+    else:
+        page.text_area(key="request").set_value(text).run()
+        page.button(key="parse").click().run()
+    assert not page.warning and not page.exception
+    assert all(not page.session_state[key] for key in ("width_mm","heights_mm","e_mpa","density_kg_m3"))
+    page.button(key="joint_generate").click().run()
+    assert page.session_state.joint_result[1].total==156
+    page.multiselect(key="j_materials").set_value(["自定材料"]).run()
+    assert page.error and not page.get("download_button")
+    page.text_input(key="e_mpa").set_value("210000").run()
+    page.text_input(key="density_kg_m3").set_value("7850").run()
+    page.button(key="joint_generate").click().run()
+    assert page.session_state.joint_result[1].total==78
+    page.button(key="reset").click().run()
+    assert not page.session_state.joint_active and not page.get("download_button")
+
+
+def test_new_plan_followups_clear_stale_decisions(page, monkeypatch):
+    import local_llm
+    monkeypatch.setattr(local_llm, "installed", lambda: False)
+    page.button(key="calculate").click().run()
+    original = page.session_state.previous
+    plan_say(page, "生成3个方案，宽18、20、22mm，高20到40mm，质量在3kg以内，刚度优先")
+    plan = page.session_state.plan_result[1]
+    assert plan.total == 63 and len(plan.ranked) == 13 and plan.winner.size == "18 × 35 mm"
+    assert len(page.get("download_button")) == 6
+    plan_say(page, "比较第3和第5名")
+    assert "质量" in page.session_state.plan_message and page.session_state.plan_selection == 2
+    plan_say(page, "为什么选第一名？")
+    assert page.session_state.plan_selection == 0 and "本轮推荐" in page.session_state.plan_message
+    plan_say(page, "第100名")
+    assert "13 项入围" in page.session_state.plan_message
+    plan_say(page, "改成质量优先")
+    assert page.session_state.plan_result[1].winner.size == "18 × 29 mm"
+    assert page.session_state.plan_search.budget == 3
+    assert page.session_state.previous == original
+    plan_say(page, "预算不限")
+    assert page.session_state.plan_search.budget is None
+    plan_say(page, "生成方案，质量不超过-1kg")
+    assert "plan_result" not in page.session_state and page.button(key="plan_generate").disabled
+    assert len(page.get("download_button")) == 4
+    page.text_input(key="plan_budget").set_value("2.4").run()
+    page.button(key="plan_generate").click().run()
+    assert not page.exception and not page.session_state.plan_result[1].winner
+    assert not any(b.key == "plan_use" for b in page.button)
+    page.text_input(key="plan_budget").set_value("3").run()
+    assert "plan_result" not in page.session_state and len(page.get("download_button")) == 4
+    page.button(key="plan_generate").click().run()
+    page.text_input(key="force_n").set_value("100").run()
+    assert "plan_result" not in page.session_state and not page.get("download_button")
+
+
+def test_six_confirmed_values_adopt_and_undo(page, monkeypatch):
+    from demo import PROMPT
+    import local_llm
+    monkeypatch.setattr(local_llm, "installed", lambda: False)
+    core = PROMPT.split("，哪种")[0].replace("，竖直高度可以选 20、30 或 40 mm", "")
+    parse(page, core+"。请生成3个方案，宽18、20、22 mm，高20到40 mm，质量不超过3kg，刚度优先。")
+    assert not page.session_state.heights_mm and "plan_result" not in page.session_state
+    assert page.button(key="calculate").disabled
+    page.button(key="plan_generate").click().run()
+    assert not page.exception and page.session_state.plan_result[1].winner.size == "18 × 35 mm"
+    page.selectbox(key="plan_selection").select(4).run()
+    assert page.button(key="plan_use").label == "采用 18 × 32 mm"
+    page.button(key="plan_use").click().run()
+    assert (float(page.session_state.width_mm), float(page.session_state.heights_mm)) == (18, 32)
+    assert not page.get("download_button") and not page.button(key="calculate").disabled
+    page.button(key="calculate").click().run()
+    assert "32.0 mm" in page.success[0].value
+    page.button(key="undo_turn").click().run()
+    assert not page.session_state.heights_mm and float(page.session_state.width_mm) == 20
+    assert not page.get("download_button") and not page.exception
+
+
+def test_planner_requires_complete_valid_inputs_and_no_conflicting_heights(page):
+    from demo import PROMPT
+    parse(page, PROMPT + " 竖直高度改选22 mm。")
+    if "冲突" not in str(page.session_state.draft.issues):
+        parse(page, PROMPT + " 高度22mm")
+    assert not any(b.key == "plan_generate" for b in page.button)
+    page.button(key="reset").click().run()
+    page.text_input(key="heights_mm").set_value("").run()
+    assert any(b.key == "plan_generate" for b in page.button)
+    page.text_input(key="force_n").set_value("").run()
+    assert not any(b.key == "plan_generate" for b in page.button)
+
+
+def test_inferred_plan_requires_confirmation_and_reset(page, monkeypatch):
+    import local_llm
+    monkeypatch.setattr(local_llm, "installed", lambda: True)
+    monkeypatch.setattr(local_llm, "compose", lambda *a: "减小下挠")
+    page.run()
+    page.button(key="calculate").click().run()
+    plan_say(page, "生成方案，质量不超过3kg，末端别往下沉太多")
+    assert "plan_result" not in page.session_state and page.session_state.plan_from_ai
+    assert page.radio(key="plan_priority").value == "刚度优先"
+    page.button(key="plan_generate").click().run()
+    assert page.session_state.plan_result[1].winner.size == "20 × 31 mm"
+    assert "本机复算" in page.session_state.plan_result[2].origin
+    page.button(key="reset").click().run()
+    assert not page.text_input(key="plan_budget").value
+    assert page.radio(key="plan_priority").value == "质量优先"
+    assert not page.exception and not page.get("download_button")
+
+
 def test_curve_and_solid():
     rows, best = compare(EXAMPLE, HEIGHTS_MM, 0.5)
     for row in rows:
@@ -78,6 +290,151 @@ def page():
 
 def tag_box(page):
     return page.text_area(key=f"tag_reply_{page.session_state.tag_rev}")
+
+
+def say(page, message):
+    page.chat_input(key="turn_input").set_value(message).run()
+    assert not page.exception and not page.dataframe and not page.get("download_button")
+
+
+def test_question_is_readonly_and_trying_a_new_height_requires_confirmation(page, monkeypatch):
+    import local_llm
+    monkeypatch.setattr(local_llm, "installed", lambda: False)
+    say(page, "为什么推荐30mm？")
+    assert any("请先核对" in note.value for note in page.info)
+    page.button(key="calculate").click().run()
+    confirmed = page.session_state.previous
+    revision = page.session_state.rev
+    for question in ["为什么推荐 30 mm？", "比较20和40mm", "质量不超过3kg，怎么减小下挠？"]:
+        page.chat_input(key="turn_input").set_value(question).run()
+        assert not page.exception and page.dataframe and page.get("download_button")
+        assert page.session_state.previous == confirmed and page.session_state.rev == revision
+    answer = page.session_state.study_chat[-1]
+    assert answer[1].trial.height_mm == 31 and answer[2].origin == "本机复算"
+    assert page.radio(key="study_mode").value == "减小下挠"
+    assert page.number_input(key="study_cap").value == 3
+    assert "31 mm" in page.button(key="panel_add").label
+    page.button(key="chat_add").click().run()
+    assert not page.exception and not page.dataframe and not page.get("download_button")
+    assert "study_chat" not in page.session_state and not page.session_state.confirmed
+    assert page.text_input(key="heights_mm").value.endswith("31.0")
+    page.button(key="confirm_preview").click().run()
+    assert "30.0 mm" in page.success[0].value
+    assert page.session_state.previous.heights_mm == (20, 30, 40, 31)
+    assert page.session_state.previous.beam == confirmed.beam
+    page.button(key="undo_turn").click().run()
+    assert not page.dataframe and "31" not in page.text_input(key="heights_mm").value
+
+
+def test_advice_followup_and_bad_question_do_not_reuse_trial(page, monkeypatch):
+    import local_llm
+    monkeypatch.setattr(local_llm, "installed", lambda: False)
+    page.button(key="calculate").click().run()
+    page.chat_input(key="turn_input").set_value("我想预留25%的挠度余量").run()
+    assert page.slider(key="study_reserve").value == 25
+    assert "31 mm" in page.button(key="chat_add").label
+    page.chat_input(key="turn_input").set_value("这个能生产吗？").run()
+    assert page.session_state.confirmed and not any(b.key == "chat_add" for b in page.button)
+    page.chat_input(key="turn_input").set_value("比较 20 和 30 mm").run()
+    assert page.session_state.study_chat[-1][1].goal.reserve == 25
+    page.slider(key="study_reserve").set_value(50).run()
+    assert "study_chat" not in page.session_state and page.get("download_button")
+    page.button(key="panel_add").click().run()
+    assert not page.dataframe and page.text_input(key="heights_mm").value.endswith("36.0")
+
+
+def test_bad_model_answer_and_reset_never_leak_old_goals(page, monkeypatch):
+    import local_llm
+    monkeypatch.setattr(local_llm, "installed", lambda: True)
+    monkeypatch.setattr(local_llm, "compose", lambda *args: "直接生产9999")
+    page.button(key="calculate").click().run()
+    page.button(key="study_explain").click().run()
+    assert "已改用" in page.session_state.study_panel[1].origin
+    assert not any("直接生产9999" in item.value for item in page.markdown)
+    page.number_input(key="study_cap").set_value(2.5).run()
+    assert not any(b.key == "panel_add" for b in page.button)
+    assert "study_panel" not in page.session_state
+    page.button(key="reset").click().run()
+    assert not page.exception and not page.dataframe
+    page.button(key="calculate").click().run()
+    assert page.number_input(key="study_cap").value is None
+
+
+def test_dialogue_ambiguity_review_and_context_reset(page):
+    page.button(key="calculate").click().run()
+    say(page, "改成0.2mm")
+    assert page.button(key="calculate").disabled
+    assert not any(b.key == "confirm_preview" for b in page.button)
+    say(page, "挠度上限")
+    page.button(key="confirm_preview").click().run()
+    assert "40.0 mm" in page.success[0].value
+    assert "对话第 2 轮" in page.session_state.previous_sources["max_deflection_mm"]
+    say(page, "长度改为75 cm，宽度改为20 N")
+    assert page.button(key="calculate").disabled
+    assert float(page.text_input(key="length_mm").value) == 600
+    page.button(key="undo_turn").click().run()
+    assert not page.button(key="calculate").disabled and not page.dataframe
+    page.text_input(key="width_mm").set_value("28").run()
+    assert "dialog" not in page.session_state
+    say(page, "宽增加2mm")
+    assert page.text_input(key="width_mm").value == "30.0"
+    page.button(key="restore").click().run()
+    assert "dialog" not in page.session_state
+    assert float(page.text_input(key="width_mm").value) == 20
+
+
+def test_dialogue_fill_uses_current_draft_and_new_session_is_blank(page):
+    parse(page, "实心矩形悬臂梁，自由端向下集中力50 N，长60cm，宽2cm。")
+    say(page, "20、30、40mm")
+    say(page, "200 GPa")
+    say(page, "7850 kg/m³")
+    say(page, "0.5mm")
+    assert not page.button(key="calculate").disabled
+    page.button(key="confirm_preview").click().run()
+    assert "30.0 mm" in page.success[0].value
+    page.button(key="new_dialog").click().run()
+    assert page.button(key="calculate").disabled and not page.dataframe
+    assert not any(page.session_state.dialog.current.fields.values())
+    assert not page.session_state.dialog.turns
+    say(page, "65")
+    say(page, "cm")
+    assert page.text_input(key="length_mm").value == "650.0"
+    say(page, "宽20mm，高20mm，力50N，弹性模量200GPa，密度7850kg/m³，上限0.5mm")
+    assert page.button(key="calculate").disabled
+    say(page, "左端固定，右端向下集中力，实心矩形")
+    assert not page.button(key="calculate").disabled
+
+
+def test_local_ai_review_and_failure_clear_old_results(page, monkeypatch):
+    import local_llm
+
+    monkeypatch.setattr(local_llm, "installed", lambda: True)
+    calls = []
+
+    def infer(data):
+        calls.append(data["text"])
+        if len(calls) > 1:
+            raise TimeoutError
+        return "\n".join(f"{q}={tag}" for q, tag in zip(data["quantities"], "LFBHHHERD", strict=True))
+
+    monkeypatch.setattr(local_llm, "infer", infer)
+    page.run()
+    page.button(key="ai_example").click().run()
+    assert page.button(key="calculate").disabled and not calls
+    page.button(key="local_llm").click().run()
+    assert not page.exception and not page.dataframe and not page.get("download_button")
+    assert "露在夹具外面" in calls[0]
+    assert "Qwen3-4B · 模型标注 · 原文 · 60 cm" in page.session_state.sources["length_mm"]
+    page.button(key="confirm_preview").click().run()
+    assert len(calls) == 1 and "30.0 mm" in page.success[0].value
+    page.button(key="local_llm").click().run()
+    assert "超时" in page.error[0].value and page.button(key="calculate").disabled
+    assert not page.dataframe and not page.get("download_button")
+    monkeypatch.setattr(local_llm, "installed", lambda: False)
+    page.button(key="reset").click().run()
+    assert page.button(key="local_llm").disabled
+    page.button(key="parse").click().run()
+    assert not page.exception and not page.button(key="calculate").disabled and len(calls) == 2
 
 
 def test_nearest_requires_review_and_clears_stale_state(page):
@@ -435,6 +792,54 @@ def test_fifty_candidates_select_last_and_reset(page):
     assert page.session_state["results_2"]["selection"]["rows"] == [1]
 
 
+def test_limit_trial_requires_confirmation_and_retains_prior_inputs(page):
+    page.button(key="calculate").click().run()
+    before = page.session_state.previous
+    page.button(key="trial_1_0").click().run()
+    assert not page.exception and not page.dataframe and not page.get("download_button")
+    assert page.session_state.previous == before and page.text_input(key="max_deflection_mm").value == "0.16875"
+    page.button(key="restore").click().run()
+    assert float(page.text_input(key="max_deflection_mm").value) == 0.5
+    page.button(key="confirm_preview").click().run()
+    page.button(key="trial_2_0").click().run()
+    page.button(key="confirm_preview").click().run()
+    after = page.session_state.previous
+    assert after.beam == before.beam and after.heights_mm == before.heights_mm
+    assert "40.0 mm" in page.success[0].value and after.max_deflection_mm == 0.16875
+    assert page.button(key="trial_3_0").disabled
+    assert page.session_state.previous_sources["max_deflection_mm"] == "临界上限试算"
+
+
+def test_stale_trial_click_does_not_overwrite_edits(page):
+    page.button(key="calculate").click().run()
+    page.text_input(key="width_mm").set_value("22")
+    page.button(key="trial_1_0").click().run()
+    assert not page.exception and not page.get("download_button")
+    assert page.text_input(key="width_mm").value == "22"
+    assert page.text_input(key="max_deflection_mm").value == "0.5"
+
+
+def test_trial_from_displayed_equality_that_failed(page):
+    page.text_input(key="heights_mm").set_value("17").run()
+    tip = 2.1982495420313453
+    page.text_input(key="max_deflection_mm").set_value(str(tip)).run()
+    page.button(key="calculate").click().run()
+    assert not page.success
+    page.button(key="trial_1_0").click().run()
+    assert float(page.text_input(key="max_deflection_mm").value) == nextafter(tip, float("inf"))
+    page.button(key="confirm_preview").click().run()
+    assert "17.0 mm" in page.success[0].value
+
+
+def test_trial_long_list(page):
+    page.text_input(key="heights_mm").set_value(",".join(str(i) for i in range(1, 51))).run()
+    page.button(key="calculate").click().run()
+    page.selectbox(key="trial_choice_1").select(49).run()
+    page.button(key="trial_1").click().run()
+    page.button(key="confirm_preview").click().run()
+    assert not page.exception and "推荐高度 1.0 mm" in page.success[0].value
+
+
 def test_precision_warning_follows_revision_even_on_other_row(page):
     from beam import calculate
     tip = calculate(EXAMPLE, 17).deflection_mm
@@ -598,13 +1003,32 @@ def test_session_isolation_and_unannounced_changes(page):
     assert not page.session_state.confirmed and not page.get("download_button")
 
 
-def upload_bundle(page, content):
-    page.file_uploader[0].upload("查看项.zip", content, "application/zip").run()
+def upload_bundle(page, content, name="查看项.zip", mime="application/zip"):
+    page.file_uploader[0].upload(name, content, mime).run()
     assert not page.exception
     button = next(b for b in page.button if b.label == "复算并载入表单")
     assert not button.disabled
     button.click().run()
     assert not page.exception
+
+
+def test_reload_decision_recomputes_before_restore(page, monkeypatch):
+    from plan_report import report_html
+    from planner import Search, STIFF, generate
+    import local_llm
+    monkeypatch.setattr(local_llm, "installed", lambda: False)
+    search = Search(STIFF, 3, 10, (18,20,22), 20, 40, 1, 5, .35)
+    plan = generate(EXAMPLE, .5, search)
+    decision = report_html(plan).encode()
+    page.text_input(key="length_mm").set_value("654").run()
+    upload_bundle(page, decision.replace(b"2.9673", b"1.9673"), "bad.html", "text/html")
+    assert "不一致" in page.error[0].value and page.text_input(key="length_mm").value == "654"
+    upload_bundle(page, decision, "decision.html", "text/html")
+    assert not page.get("download_button") and page.button(key="calculate").disabled
+    assert float(page.session_state.length_mm) == 600 and page.session_state.heights_mm == ""
+    assert page.session_state.plan_search == search
+    page.button(key="plan_generate").click().run()
+    assert not page.exception and page.session_state.plan_result[1] == plan
 
 
 @pytest.mark.parametrize("limit", [.5, .1])

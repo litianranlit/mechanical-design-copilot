@@ -52,14 +52,15 @@ def shortfall(beam, rows, limit):
             f"仍比上限 {limit} mm 多 {beam.excess_mm(closest.height_mm, limit):.6g} mm。")
 
 
-def loading_svg(beam: Beam, row: Result):
+def loading_diagram(beam: Beam, height_mm: float, *, standalone=False):
     """侧视为示意。截面统一缩放，数值标注放在固定区域。"""
-    b, h = beam.width_mm, row.height_mm
+    b, h = beam.width_mm, height_mm
     span = max(b, h)
     w, d = 92 * (b / span), 92 * (h / span)
     wall = " ".join(f"M44 {y}l-12 10" for y in range(48, 122, 9))
-    return f"""<figure>
-<svg viewBox="0 0 660 184" role="img" aria-label="左端固定，右端集中力向下，右图为自由端截面">
+    # 只有作为独立图片时需要 XML 命名空间。保持原计算书逐字节兼容，旧 ZIP 才能复算。
+    namespace = ' xmlns="http://www.w3.org/2000/svg"' if standalone else ""
+    return f"""<svg viewBox="0 0 660 184"{namespace} role="img" aria-label="左端固定，右端集中力向下，右图为自由端截面">
 <g fill="none" stroke="#203749" stroke-width="1.6">
 <path d="{wall} M44 46V131"/>
 <rect x="44" y="73" width="348" height="28" fill="#d7efec"/>
@@ -77,7 +78,12 @@ def loading_svg(beam: Beam, row: Result):
 <text x="546" y="24">+Z</text><text x="602" y="90">+Y</text>
 <text x="538" y="158" text-anchor="middle">b = {b} mm</text>
 <text x="538" y="178" text-anchor="middle">h = {h} mm</text>
-</g></svg>
+</g></svg>"""
+
+
+def loading_svg(beam: Beam, row: Result):
+    return f"""<figure>
+{loading_diagram(beam, row.height_mm)}
 <figcaption>图 1　侧视示意（不按比例）。右侧从自由端沿 −X 看，水平宽 b、竖直高 h 等比例绘制。</figcaption>
 </figure>"""
 

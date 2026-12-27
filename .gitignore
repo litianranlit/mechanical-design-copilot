@@ -12,3 +12,6 @@ test-work-*/
 copilot-source*.zip
 /.streamlit/secrets.toml
 /PROGRESS.md
+*.gguf
+*.partial
+/mechanical-copilot-runtime/

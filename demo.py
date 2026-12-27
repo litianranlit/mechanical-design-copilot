@@ -7,6 +7,7 @@ from pathlib import Path
 from beam import Beam, compare
 from intake import Inputs, LABELS, LIMIT, manual_value, model_request, parse_requirement
 from semantic import MAX_REPLY
+from local_llm import LocalModel, NAME
 from report import model_notes, precision_notes, report, tradeoff
 
 PROMPT = "一根实心矩形悬臂梁，左端固定，伸出 60 cm，右端竖直向下受 50 N 的集中力。截面宽 20 mm，竖直高度可以选 20、30 或 40 mm。弹性模量取 200 GPa，密度取 7850 kg/m³。自由端下挠不超过 0.5 mm 时，哪种方案最轻？"
@@ -58,6 +59,11 @@ def previous_inputs(path):
 
 def review(text, confirmed, sources=None, *, model=None, previous=None, suggest=False):
     draft = parse_requirement(text, previous, model=model, suggest=suggest)
+    if isinstance(model, LocalModel):
+        if model.problem:
+            raise ValueError(model.problem)
+        if model.elapsed is not None:
+            print(f"{NAME} 本机推理完成，用时 {model.elapsed:.2f} 秒。")
     if draft.blocked:
         if model is not None or previous is not None:
             raise ValueError(draft.blocked)
@@ -87,7 +93,10 @@ def review(text, confirmed, sources=None, *, model=None, previous=None, suggest=
         return None
     print("请核对工况为实心矩形悬臂梁，左端固定，右端竖直向下集中力。")
     if not confirmed:
-        print("尚未计算。核对无误后在同一命令末尾加 --confirm。")
+        if isinstance(model, LocalModel):
+            print("尚未计算。请在网页中选择「本地 AI 解析」，核对此次解析的表单后再确认计算。")
+        else:
+            print("尚未计算。核对无误后在同一命令末尾加 --confirm。")
         return None
     if sources is not None:
         sources.update(origins)
@@ -112,6 +121,7 @@ def main():
     parser.add_argument("--previous", type=Path, metavar="旧算例.zip",
                         help="复算本机 ZIP，配合 --review 单独修改上一组的挠度上限")
     semantic = parser.add_mutually_exclusive_group()
+    semantic.add_argument("--local-llm", action="store_true", help="用本机 Qwen3-4B 预览参数，确认计算请用网页")
     semantic.add_argument("--suggest", action="store_true", help="用本机近邻分类器为规则未识别的尺寸提供建议")
     semantic.add_argument("--model-request", action="store_true", help="仅打印 --review 的本地标注请求 JSON")
     semantic.add_argument("--model-reply", action="store_true", help="从标准输入回放 --review 的一份标注 JSON")
@@ -125,6 +135,8 @@ def main():
     export.add_argument("--zip", type=Path, metavar="文件.zip",
                         help="打包计算书、查看项位移和可导出的 STEP，可在网页恢复")
     args = parser.parse_args()
+    if args.local_llm and (args.review is None or args.previous or args.confirm):
+        parser.error("--local-llm 只用于 --review 预览。请在网页中核对本轮模型输出后确认。")
     if args.previous and (args.review is None or args.model_request or args.model_reply or args.suggest):
         parser.error("--previous 需要 --review 的上一组修改指令，不能配合模型标注")
     if (args.model_request or args.model_reply or args.suggest) and args.review is None:
@@ -154,7 +166,7 @@ def main():
         if args.review is None:
             inputs = Inputs(EXAMPLE, HEIGHTS_MM, args.limit)
         else:
-            model = None
+            model = LocalModel() if args.local_llm else None
             if args.model_reply:
                 # 与 --model-request 相同的前置检查，不能静默跳过没有数值的回放请求。
                 model_request(args.review)

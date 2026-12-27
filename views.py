@@ -10,6 +10,25 @@ from report import centerline, curve_csv, curve_svg, report, shortfall
 from solid import FACES, corners
 
 
+def limit_table(steps, limit):
+    """只使用计算后的数值，区间与表单可表示的十进制上限一致。"""
+    data = [(0, None), *steps]
+    body = []
+    for i, (lo, row) in enumerate(data):
+        hi = data[i + 1][0] if i + 1 < len(data) else None
+        current = lo <= limit and (hi is None or limit < hi)
+        left = f"{lo} ≤ d" if lo else "0 < d"
+        interval = left + (f" < {hi}" if hi is not None else "")
+        label = f"{row.height_mm} mm" if row else "无解"
+        mass = f"{row.mass_kg} kg" if row else "—"
+        mark = '<span class="limit-now">当前</span>' if current else ""
+        body.append(f'<tr aria-current="{str(current).lower()}"><td>{interval.replace("<", "&lt;")} {mark}</td>'
+                    f'<td>{label}</td><td>{mass}</td></tr>')
+    return ('<div class="limit-window"><table aria-label="挠度上限与最轻截面">'
+            '<thead><tr><th>上限 d（mm）</th><th>推荐高度</th><th>质量</th></tr></thead>'
+            '<tbody>' + "".join(body) + '</tbody></table></div>')
+
+
 def curve(beam: Beam, row: Result, best: Result | None = None):
     fig = go.Figure()
     compare = best is not None and row != best
