@@ -41,6 +41,12 @@ def step_model(beam: Beam, row: Result, created: datetime) -> bytes:
     """用六个平面和十二条共享直边描述当前查看项的未变形实体。"""
     if not can_export(beam, row):
         raise ValueError("尺寸必须大于 STEP 导出精度，且体积不能超出核对范围")
+    return brep("beam", "Rectangular cantilever", "Rectangular beam in mm", created,
+                lambda *args: _box_faces(corners(beam, row), *args))
+
+
+def brep(name, title, description, created, make_faces):
+    """共用 AP214 的产品信息、毫米单位和闭壳。文本参数仅使用内部固定名称。"""
     records = []
 
     def add(entity):
@@ -60,7 +66,7 @@ def step_model(beam: Beam, row: Result, created: datetime) -> bytes:
     context = add("APPLICATION_CONTEXT('automotive design')")
     add(f"APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,{context})")
     mechanical = add(f"PRODUCT_CONTEXT('',{context},'mechanical')")
-    product = add(f"PRODUCT('beam','Rectangular cantilever','',({mechanical}))")
+    product = add(f"PRODUCT('{name}','{title}','',({mechanical}))")
     version = add(f"PRODUCT_DEFINITION_FORMATION('1','',{product})")
     design = add(f"PRODUCT_DEFINITION_CONTEXT('part definition',{context},'design')")
     part = add(f"PRODUCT_DEFINITION('design','',{version},{design})")
@@ -72,7 +78,21 @@ def step_model(beam: Beam, row: Result, created: datetime) -> bytes:
     space = add(f"(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT(({precision})) "
                 f"GLOBAL_UNIT_ASSIGNED_CONTEXT(({mm},{rad},{sr})) REPRESENTATION_CONTEXT('','3D'))")
     frame = placement(point((0, 0, 0)), direction((0, 0, 1)), direction((1, 0, 0)))
-    coords = corners(beam, row)
+    faces = make_faces(add,point,direction,placement)
+    shell = add(f"CLOSED_SHELL('',({','.join(faces)}))")
+    solid = add(f"MANIFOLD_SOLID_BREP('{name.title()}',{shell})")
+    rep = add(f"ADVANCED_BREP_SHAPE_REPRESENTATION('',({frame},{solid}),{space})")
+    add(f"SHAPE_DEFINITION_REPRESENTATION({shape},{rep})")
+    stamp = created.astimezone(timezone.utc).isoformat(timespec="seconds")
+    header = [
+        "ISO-10303-21;", "HEADER;", f"FILE_DESCRIPTION(('{description}'),'2;1');",
+        f"FILE_NAME('{name}.step','{stamp}',(''),(''),'Mechanical Design Copilot','Python','');",
+        "FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));", "ENDSEC;", "DATA;",
+    ]
+    return "\n".join([*header, *records, "ENDSEC;", "END-ISO-10303-21;", ""]).encode("ascii")
+
+
+def _box_faces(coords,add,point,direction,placement):
     points = [point(xyz) for xyz in coords]
     vertices = [add(f"VERTEX_POINT('',{p})") for p in points]
     edges = {}
@@ -100,14 +120,4 @@ def step_model(beam: Beam, row: Result, created: datetime) -> bytes:
         local = placement(points[a], direction(normal), direction(u))
         plane = add(f"PLANE('',{local})")
         faces.append(add(f"ADVANCED_FACE('',({bound}),{plane},.T.)"))
-    shell = add(f"CLOSED_SHELL('',({','.join(faces)}))")
-    solid = add(f"MANIFOLD_SOLID_BREP('Beam',{shell})")
-    rep = add(f"ADVANCED_BREP_SHAPE_REPRESENTATION('',({frame},{solid}),{space})")
-    add(f"SHAPE_DEFINITION_REPRESENTATION({shape},{rep})")
-    stamp = created.astimezone(timezone.utc).isoformat(timespec="seconds")
-    header = [
-        "ISO-10303-21;", "HEADER;", "FILE_DESCRIPTION(('Rectangular beam in mm'),'2;1');",
-        f"FILE_NAME('beam.step','{stamp}',(''),(''),'Mechanical Design Copilot','Python','');",
-        "FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));", "ENDSEC;", "DATA;",
-    ]
-    return "\n".join([*header, *records, "ENDSEC;", "END-ISO-10303-21;", ""]).encode("ascii")
+    return faces

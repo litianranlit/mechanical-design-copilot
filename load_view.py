@@ -3,7 +3,9 @@ import streamlit as st
 
 from advisor import num
 from intake import manual_value, WIDTH
-from load_cases import POINT, UNIFORM, MAX_EXTRA, Checks, Load, summary
+from load_cases import POINT, UNIFORM, MAX_EXTRA, MAX_COMBOS, Checks, Load, Combination, summary, explain_combination
+from load_request import weights
+from decimal import Decimal
 from portfolio import BY_NAME, OWN
 from portfolio_report import CASE_FIELDS, case_rows
 
@@ -15,6 +17,10 @@ def _yield_key(name):
 def populate(checks):
     s = st.session_state
     s.lc_count = len(checks.extra)
+    s.lc_mix = len(checks.combinations)
+    for i,c in enumerate(checks.combinations,1):
+        s[f"lc_weight_{i}"] = "、".join(format(Decimal(str(k)),"f") for k in c.weights)
+        s[f"lc_cap_{i}"] = num(c.limit)
     s.lc_strength = checks.factor is not None
     s.lc_required = num(checks.factor) if s.lc_strength else ""
     values = dict(checks.yields)
@@ -37,13 +43,14 @@ def _kind_changed(i, change):
 def controls(change):
     s = st.session_state
     st.markdown("**强度与多工况**")
-    left,right = st.columns([1,2], vertical_alignment="bottom")
+    left,mid,right = st.columns([1,1,1.6], vertical_alignment="bottom")
     left.number_input("附加工况数", 0, MAX_EXTRA, key="lc_count", on_change=change)
+    mid.number_input("同时加载组合数", 0, MAX_COMBOS, key="lc_mix", on_change=change)
     right.checkbox("按屈服强度校核弯曲安全系数", key="lc_strength", on_change=change)
-    if not s.lc_count and not s.lc_strength:
+    if not s.lc_count and not s.lc_strength and not s.lc_mix:
         st.caption("当前只检查原工况。可以发送「新增工况，距固定端300 mm，集中力180 N，下挠上限1 mm」。")
         return
-    st.caption("工况 1 始终为原题自由端载荷。各工况独立向下施加，不叠加。每项下挠上限都会应用余量和本轮上限。")
+    st.caption("工况 1 始终为原题自由端载荷。每个基础工况单独校核。仅在指定的组合内同时施加向下载荷。")
     for i in range(2,2+s.lc_count):
         kind, amount, position, limit = st.columns([1.1,1,1,1])
         typ = kind.selectbox(f"工况 {i} · 类型",(POINT,UNIFORM),key=f"lc_kind_{i}",
@@ -55,6 +62,14 @@ def controls(change):
         else:
             position.caption("沿整根梁均匀分布")
         limit.text_input("下挠上限（mm）",key=f"lc_limit_{i}",on_change=change)
+    if s.lc_mix:
+        st.caption(f"按工况 1 到 {s.lc_count+1} 的顺序，每组填写 {s.lc_count+1} 个非负系数。"
+                   "0 表示本组不施加该载荷。每项上限分别应用余量和本轮上限。")
+        for i in range(1,s.lc_mix+1):
+            factors,cap = st.columns([2,1])
+            factors.text_input(f"组合 {i} · 各工况系数",key=f"lc_weight_{i}",on_change=change,
+                               placeholder="、".join(["1"]*(s.lc_count+1)),max_chars=400)
+            cap.text_input(f"组合 {i} · 下挠上限（mm）",key=f"lc_cap_{i}",on_change=change)
     if s.lc_strength:
         st.caption("请按所用牌号、状态、厚度和设计依据填写。内置卡仅提供模量和密度，不能推断屈服强度。")
         names = s.j_materials
@@ -81,12 +96,14 @@ def read():
             position = number(f"lc_at_{i}", f"工况 {i} 的集中力位置")
         extra.append(Load(kind,number(f"lc_value_{i}", f"工况 {i} 的载荷"),
                           number(f"lc_limit_{i}", f"工况 {i} 的下挠上限"),position))
+    combos = tuple(Combination(weights(s[f"lc_weight_{i}"]),number(f"lc_cap_{i}",f"组合 {i} 的下挠上限"))
+                   for i in range(1,s.lc_mix+1))
     if not s.lc_strength:
-        return Checks(tuple(extra))
+        return Checks(tuple(extra),combinations=combos)
     required = number("lc_required","要求的安全系数")
     strengths = tuple((name,number(_yield_key(name),f"{name}的屈服强度（MPa）"))
                       for name in s.j_materials)
-    return Checks(tuple(extra),required,strengths)
+    return Checks(tuple(extra),required,strengths,combos)
 
 
 def result(p, d):
@@ -97,6 +114,10 @@ def result(p, d):
     st.dataframe([dict(zip(CASE_FIELDS,row,strict=True)) for row in case_rows(p,d)],
                  hide_index=True, width="stretch")
     checks = p.space.checks
+    if checks.combinations:
+        with st.expander("查看各载荷对组合结果的贡献"):
+            for n in range(1,len(checks.combinations)+1):
+                st.write(explain_combination(checks,d.responses,n))
     if checks.factor is not None:
         strength = dict(checks.yields)[d.stock.name]
         st.caption(f"按输入的屈服强度 {num(strength)} MPa 和要求系数 {num(checks.factor)}，"

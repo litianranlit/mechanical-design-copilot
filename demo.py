@@ -30,6 +30,14 @@ def case_example():
     return duty, Space(materials=(material,), checks=Checks(extra, 2, ((OWN, 50),)))
 
 
+def combined_example():
+    from dataclasses import replace
+    from load_cases import Combination
+    duty,space = case_example()
+    rows = (Combination((1,0,1),.7), Combination((0,1.1,.6),.65))
+    return duty,replace(space,checks=replace(space.checks,combinations=rows))
+
+
 def _display(value, places):
     """优先对齐示例小数位，舍入改变数值时保留原值。"""
     compact = f"{value:.{places}f}"

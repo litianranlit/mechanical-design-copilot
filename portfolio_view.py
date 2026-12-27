@@ -9,7 +9,7 @@ from advisor import STEPS, num
 from intake import HEIGHTS, WIDTH, MODULUS, DENSITY, manual_value
 import local_llm
 import load_view
-from load_cases import summary as case_summary
+from load_cases import summary as case_summary, explain_combination
 from plan_explain import contrast
 from plan_request import ordinal
 from planner import PRIORITIES, Search
@@ -129,7 +129,17 @@ def followup(text):
         return False
     t = re.sub(r"[\s?？。]", "", text)
     p = packet[1]
-    if t in ("哪个工况控制设计","哪个工况最不利","校核结果","安全系数是多少","强度够吗","哪个工况最危险"):
+    if match:=re.fullmatch(r"(?:解释组合(\d+)|组合(\d+)(?:怎么来的|怎么算的|如何计算))",t):
+        try:
+            if not p.winner:
+                raise ValueError("当前没有入围项，请先查看淘汰原因和全部方案 CSV。")
+            index = s.get("joint_rank",0)
+            s.joint_note = f"查看第 {index+1} 名。" + explain_combination(
+                p.space.checks,p.ranked[index].responses,int(match[1] or match[2]))
+        except ValueError as exc:
+            s.joint_note = str(exc)
+        return True
+    if t in ("哪个工况控制设计","哪个组合控制设计","哪个工况最不利","校核结果","安全系数是多少","强度够吗","哪个工况最危险"):
         if not p.winner:
             s.joint_note = "没有满足本轮条件的方案。"+"".join(p.next_steps())
         elif not p.winner.responses:
@@ -332,19 +342,19 @@ def _readout(p,answer):
     s = st.session_state
     st.divider()
     st.caption(f"本轮枚举 {p.total:,} 项　 /　 入围 {len(p.ranked):,} 项　 /　 {conditions(p)}")
-    if p.space.checks.extra:
+    if p.space.checks.extra or p.space.checks.combinations:
         st.caption("所有工况均须满足各自下挠目标。排序用最大下挠，汇总弯曲正应力取各工况的最大值。")
     picked = 0
     if p.winner:
         d = p.winner
         tip_label = "下挠"
         bending = ""
-        if p.space.checks.extra:
+        if p.space.checks.extra or p.space.checks.combinations:
             peak = max(d.responses, key=lambda r: r.tip)
-            tip_label = f"最大下挠 · 工况 {peak.index}（限 {peak.target:.7g} mm）"
+            tip_label = f"最大下挠 · {peak.title}（限 {peak.target:.7g} mm）"
         if p.space.checks.factor is not None:
             weakest = min(d.responses, key=lambda r: r.factor)
-            bending = (f'<div><small>最低弯曲安全系数 · 工况 {weakest.index}</small>'
+            bending = (f'<div><small>最低弯曲安全系数 · {weakest.title}</small>'
                        f'<b>{weakest.factor:.7g}</b></div>')
         st.html(f'<div class="j-lead"><div><small>本轮首选 · {p.search.priority}</small><b>{d.size}</b></div>'
                 f'<div><small>质量</small><b>{d.mass:.7g} kg</b></div>'
@@ -432,6 +442,8 @@ def panel(duty,snapshot,feedback,load_demo):
             st.markdown("### 材料、截面与尺寸")
             st.button("载入三工况教学示例",key="joint_demo",on_click=load_demo,
                       help="替换当前工况与选型条件，使用假设的自定材料。需再次核对。")
+            st.button("载入同时加载示例",key="joint_combo_demo",on_click=load_demo,args=(True,),
+                      help="替换表单，在三工况教学示例上增加两个同时加载组合。")
         st.caption("仅从侧栏沿用梁长、端力和原下挠上限。宽度、厚度、材料和高度范围按下方条件独立选型。")
         if duty:
             st.write(f"梁长 {num(duty.length)} mm　·　端部向下 {num(duty.force)} N　·　原下挠上限 {num(duty.limit)} mm")

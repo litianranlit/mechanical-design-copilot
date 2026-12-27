@@ -138,9 +138,13 @@ def mesh(s, length):
 
 def stl(s, length):
     pts, faces = mesh(s,length)
+    return mesh_stl(pts,faces,"beam_mm")
+
+
+def mesh_stl(pts,faces,name):
     def xyz(p):
         return " ".join(format(v,".17g") for v in p)
-    out = ["solid beam_mm"]
+    out = ["solid "+name]
     for indices in faces:
         a,b,c = [pts[i] for i in indices]
         u = [b[i]-a[i] for i in range(3)]
@@ -153,5 +157,5 @@ def stl(s, length):
         out.append("    outer loop")
         out.extend("      vertex " + xyz(pt) for pt in (a,b,c))
         out.extend(("    endloop","  endfacet"))
-    out.append("endsolid beam_mm")
+    out.append("endsolid "+name)
     return ("\n".join(out)+"\n").encode("ascii")

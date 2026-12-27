@@ -43,6 +43,10 @@ def fresh_environment(folder, wheels):
     run("空环境复算更新后的算例", 15, "report_check.py", "收紧上限.zip")
     run("空环境复算联合选型单", 20, "-S", "portfolio_report.py", "docs/joint693.html")
     run("空环境复算三工况选型单", 20, "-S", "portfolio_report.py", "docs/cases231.html")
+    run("空环境复算组合、传动轴和平键示例", 20, "-S", "design_examples.py")
+    run("空环境复算传动轴核算单", 20, "-S", "shaft_report.py", "docs/drive32.html")
+    run("空环境逐项梁单元复核", 20, "-S", "shaft_elements.py", "docs/drive32.html")
+    run("空环境复算同时加载选型单", 20, "-S", "portfolio_report.py", "docs/combined231.html")
     run("空环境核对联合选型与几何文件", 30, "-S", "portfolio_audit.py", "--full", "--cases", "30")
     if wheels:
         # 借用调用方的 pip 安装到全新的环境，避免下载 pip 或依赖系统安装。
@@ -72,6 +76,8 @@ def verify(folder, args):
         run("整题生成、选型决策单和采用后复算", 60, "-S", "planner_audit.py", "--full", "--cases", "80")
         run("多材料、多截面联合枚举与独立复算", 60, "-S", "portfolio_audit.py")
         run("联合选型中文解析与四类文件回读", 60, "-S", "portfolio_audit.py", "--full", "--cases", "100")
+        run("阶梯轴曲率积分与组合核对", 60, "-S", "shaft_audit.py", "--full", "--cases", "100")
+        run("同时加载、分段积分及文件回读", 60, "-S", "combined_audit.py", "--full", "--cases", "100")
         if args.mixed:
             run("多候选中文需求与下载包回放", 150, "-S", "numeric_audit.py", "--mixed")
         if args.browser:
@@ -79,6 +85,9 @@ def verify(folder, args):
             run("多方案选择、恢复和触屏回填", 150, "browser_check.py", "--planner")
             run("联合选型、截面和实体下载、复算恢复与触屏改参", 150, "browser_check.py", "--portfolio")
             run("三工况、强度筛选与报告重载", 150, "browser_check.py", "--cases")
+            run("悬臂梁同时加载、贡献解释及重载", 150, "browser_check.py", "--combined")
+            run("传动轴实体、载荷组合与核算单", 150, "browser_check.py", "--shaft")
+            run("功率换算、平键及六项下载", 150, "browser_check.py", "--drive")
             run("决策单窄屏和最大规模打印", 90, "browser_check.py", "--plan-print")
     run("近邻建议留出检查", 15, "-S", "local_tags.py")
     run("学习教程交互示例", 15, "-S", "-m", "doctest", "docs/learn.md")

@@ -227,6 +227,8 @@ class Portfolio:
             return NOTE
         scope = ("仅按所填屈服强度检查固定端名义弯曲正应力。" if checks.factor is not None
                  else "未指定屈服强度，弯曲正应力仅供对照。")
+        if checks.combinations:
+            return scope + LIMITATIONS.replace("各工况单独施加","按输入系数组合")
         return scope + LIMITATIONS
 
     def margin(self, item):
@@ -282,7 +284,7 @@ class Portfolio:
                 candidate = max(blocked, key=lambda d: (d.reasons == (STRENGTH,),
                                                        min(r.factor for r in d.responses)))
                 worst = governing(candidate.responses)[1]
-                notes.append(f"{candidate.size} 在工况 {worst.index} 的弯曲安全系数约 {worst.factor:.7g}，"
+                notes.append(f"{candidate.size} 在{worst.title} 的弯曲安全系数约 {worst.factor:.7g}，"
                              f"未达到 {num(self.space.checks.factor)}。可提高截面模量，再复核各工况。")
         for why, metric, unit in ((TIP, "tip", "mm 下挠"), (MASS, "mass", "kg 质量"),
                                   (WIDTH, "width", "mm 净宽")):
@@ -291,7 +293,7 @@ class Portfolio:
             if other:
                 if why == TIP and other.responses:
                     worst = governing(other.responses)[0]
-                    notes.append(f"{other.size} 的工况 {worst.index} 下挠约 {worst.tip:.7g} mm，"
+                    notes.append(f"{other.size} 的{worst.title} 下挠约 {worst.tip:.7g} mm，"
                                  f"超过目标 {worst.target:.7g} mm。可增大截面二次矩。")
                     continue
                 notes.append(f"其余条件不变，{other.size} 需要约 {float(getattr(other, metric)):.9g} {unit}。")
@@ -354,7 +356,8 @@ def optimize(duty: Duty, space=Space()):
             mass = exact(m.density) * area * length / 10**9
             responses = ()
             if terms:
-                responses = evaluate(terms, section.h, inertia, m.e_mpa, strengths.get(m.name), checks.factor)
+                responses = evaluate(terms, section.h, inertia, m.e_mpa, strengths.get(m.name), checks.factor,
+                                     checks.base_count)
                 tip = max(x.tip for x in responses)
                 stress = float(max(x.stress for x in responses))
                 too_flexible = any(x.tip > x.target for x in responses)

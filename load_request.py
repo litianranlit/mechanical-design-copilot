@@ -4,11 +4,12 @@ import re
 
 from design_query import compact_query, NUM
 from intake import read_number
-from load_cases import Load, POINT, UNIFORM, Checks
+from load_cases import Load, POINT, UNIFORM, Combination
 from portfolio import STEEL, INOX, AL, OWN
 
 _PREFIX = re.compile(r"^(?:请|再|帮我|把|将)+")
 _TRIGGER = re.compile(r"^(?:增加工况|新增工况|添加工况|删除工况|工况\d|清空附加工况|"
+                      r"增加组合|新增组合|添加组合|组合\d|删除组合|清空组合|"
                       r"清除附加工况|安全系数|要求安全系数|关闭强度校核|屈服强度|校核强度|强度校核)")
 _LIMIT = re.compile(rf"^(.*?)[,、;](?:端部|自由端)?(?:下挠|挠度)(?:上限)?(?:为|不超过|≤|<=|:|=)?({NUM})(?:mm|毫米)$",re.I)
 _FORCE = re.compile(rf"(?:自由端|端部)?(?:向下)?(?:集中力|载荷|端力)?(?:为)?({NUM})(?:N|牛)",re.I)
@@ -44,15 +45,46 @@ def _load(body):
     raise ValueError("请指定一个独立载荷，例如「距固定端300 mm，集中力180 N」或「全长均布载荷0.25 N/mm」。")
 
 
+def weights(text):
+    items = re.split(r"[,、]",compact_query(text))
+    if not all(re.fullmatch(NUM,x,flags=re.ASCII) for x in items):
+        raise ValueError("请按工况顺序填写非负系数，用逗号分隔，未加载项写 0。")
+    return tuple(read_number(x) for x in items)
+
+
+def _combination(t,space):
+    items = list(space.checks.combinations)
+    if t=="清空组合":
+        items.clear()
+    elif m:=re.fullmatch(r"删除组合(\d+)",t):
+        if not 1<=int(m[1])<=len(items):
+            raise ValueError("请核对要删除的组合编号。")
+        items.pop(int(m[1])-1)
+    else:
+        m = re.fullmatch(r"(?:(?:新增|添加|增加)组合|组合(\d+)(?:改成|改为))[:,]?(?:系数)?(.+)",t)
+        if not m or not (row:=_LIMIT.fullmatch(m[2])):
+            raise ValueError("请提供每个工况的系数及本组合下挠上限，如「新增组合，系数1、0、1，下挠上限0.7 mm」。")
+        combo = Combination(weights(row[1]),read_number(row[2]))
+        if m[1]:
+            if not 1<=int(m[1])<=len(items):
+                raise ValueError("请核对要修改的组合编号。")
+            items[int(m[1])-1] = combo
+        else:
+            items.append(combo)
+    return replace(space,checks=replace(space.checks,combinations=tuple(items)))
+
+
 def edit(text, space):
     """仅响应完整短句，保留未修改的工况与校核条件。"""
     t = _PREFIX.sub("", compact_query(text).rstrip("。"))
     settings = space.checks
     extra = list(settings.extra)
+    if "组合" in t:
+        return _combination(t,space)
     if t in ("清空附加工况","清除附加工况"):
         return replace(space, checks=replace(settings, extra=()))
     if t == "关闭强度校核":
-        return replace(space, checks=Checks(settings.extra))
+        return replace(space, checks=replace(settings,factor=None,yields=()))
     if match := re.fullmatch(r"(?:增加|新增|添加)工况[,、;:]?(.+)", t):
         extra.append(_load(match[1]))
     elif match := re.fullmatch(r"(?:删除工况(\d+)|工况(\d+)(?:改为|改成|[:，,])(.+))",t):
@@ -91,4 +123,4 @@ def _strength(text, space):
     if required is None:
         raise ValueError("请同时指定要求的安全系数。")
     strengths = {**dict(previous.yields), **values}
-    return replace(space, checks=Checks(previous.extra, required, tuple(strengths.items())))
+    return replace(space, checks=replace(previous,factor=required,yields=tuple(strengths.items())))

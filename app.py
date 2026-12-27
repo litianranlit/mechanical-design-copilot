@@ -28,7 +28,8 @@ from views import curve, geometry, limit_table, section
 from report import comparison_text, loading_diagram, model_notes, precision_notes, shortfall, tradeoff
 from report_check import verify_bundle
 
-st.set_page_config(page_title="悬臂梁方案比较器", layout="wide")
+shaft_mode = st.query_params.get("part") == "shaft"
+st.set_page_config(page_title="阶梯传动轴设计" if shaft_mode else "悬臂梁方案比较器", layout="wide")
 st.html("""<style>
 /* 编辑值尚未送到 Python 时，先在浏览器中撤下结果和下载入口。 */
 [data-testid="InputInstructions"] span { display: none; }
@@ -91,7 +92,13 @@ body:has([data-testid="InputInstructions"] span:not(.st-key-study *)) .st-key-pl
   .limit-window :is(th,td) { padding: .45rem .24rem; font-size: .8rem; white-space: normal; overflow-wrap: anywhere; }
 }
 </style>""")
-st.caption("MECHANICAL DESIGN COPILOT　 /　 01　截面选型")
+if shaft_mode:
+    import shaft_view
+    shaft_view.page()
+    st.stop()
+with st.container(horizontal=True,vertical_alignment="center"):
+    st.caption("MECHANICAL DESIGN COPILOT　 /　 01　截面选型")
+    st.markdown("[打开阶梯传动轴设计 ↗](?part=shaft)")
 st.title("悬臂梁方案比较")
 st.write("左端固定，右端竖直向下受集中力。可比较实心矩形，也可以联合选择材料、截面和尺寸。")
 
@@ -291,8 +298,9 @@ def restore_previous():
     state.restored = True
 
 
-def load_cases_demo():
-    duty, space = case_example()
+def load_cases_demo(combined=False):
+    from demo import combined_example
+    duty, space = combined_example() if combined else case_example()
     card = space.materials[0]
     values = {"length_mm": duty.length, "force_n": duty.force, LIMIT: duty.limit,
               "e_mpa": card.e_mpa, "density_kg_m3": card.density}
@@ -301,6 +309,9 @@ def load_cases_demo():
     st.session_state.joint_initial = space
     st.session_state.joint_note = ("已载入三个独立工况。自定材料屈服强度 50 MPa、要求系数 2 均为教学假设，"
                                    "不能用于实际选材。请核对后确认联合选型。")
+    if combined:
+        st.session_state.joint_note = ("已载入三个基础工况和两个同时加载组合。每一项都必须满足各自限制。"
+                                       "材料强度和组合系数均为教学假设，请核对后确认联合选型。")
 
 
 def load_package(upload_key, expected_id):

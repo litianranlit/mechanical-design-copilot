@@ -8,6 +8,13 @@ from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
 SOURCES = (
+    "design_examples.py", "docs/shaft.md", "docs/shaft.png", "docs/drive.png", "docs/combined.png",
+    "docs/shaft28.html", "docs/shaft28.csv", "docs/shaft28.step", "docs/shaft28.dxf", "docs/shaft28.stl",
+    "docs/drive32.html", "docs/drive32.csv", "docs/drive32.step", "docs/key8.step",
+    "docs/combined231.html", "docs/combined231.csv",
+    "combined_audit.py","tests/test_combined.py","design_invariants.py",
+    "shaft.py", "shaft_request.py", "shaft_view.py", "shaft_geometry.py", "shaft_report.py", "tests/test_shaft.py",
+    "shaft_diagram.py", "shaft_cad_check.py", "shaft_audit.py", "shaft_refine.py", "shaft_elements.py",
     "load_cases.py", "load_request.py", "load_view.py",
     "tests/test_load_cases.py",
     "docs/cases.png", "docs/load-cases.md", "docs/cases231.html", "docs/cases231.csv",

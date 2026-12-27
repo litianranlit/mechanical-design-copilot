@@ -14,6 +14,148 @@ def plan_say(page, message):
     assert not page.exception, page.exception
 
 
+@pytest.fixture
+def shaft_page(monkeypatch):
+    import local_llm
+    monkeypatch.setattr(local_llm,"installed",lambda:False)
+    app=AppTest.from_file(str(Path(__file__).parents[1] / "app.py"),default_timeout=15)
+    app.query_params["part"]="shaft"
+    return app.run()
+
+
+def test_build_shaft_from_blank_in_six_turns(shaft_page):
+    from dataclasses import replace
+    from shaft import Spec,Factors
+    page=shaft_page
+    page.button(key="ax_power_demo").click().run()
+    page.button(key="ax_confirm").click().run()
+    page.button(key="ax_blank_start").click().run()
+    assert not page.exception and not page.get("download_button")
+    assert not page.checkbox(key="ax_from_power").value and not page.checkbox(key="ax_with_key").value
+    assert all(not x.value for x in page.text_input)
+    assert not page.text_area(key="ax_groups").value
+    messages=[x.value for x in page.code]
+    assert len(messages)==6 and "20 项" in page.info[-1].value
+    page.chat_input(key="ax_message").set_value("轴承跨距300mm，型号你来猜").run()
+    assert page.warning and page.text_input(key="ax_span").value==""
+    for i,text in enumerate(messages):
+        assert "ax_confirm" not in [b.key for b in page.button]
+        page.chat_input(key="ax_message").set_value(text).run()
+        assert not page.exception and not page.warning
+        if i==1:
+            page.button(key="ax_undo_action").click().run()
+            assert page.text_input(key="ax_span").value=="300"
+            assert page.text_input(key="ax_diameters").value==""
+            page.chat_input(key="ax_message").set_value(text).run()
+    assert not page.error and not page.get("download_button")
+    page.button(key="ax_confirm").click().run()
+    assert page.session_state.ax_packet[0].spec==replace(Spec(),combos=(Factors(),))
+    assert page.session_state.ax_packet[0].best.diameter==24
+
+
+def test_drive_and_key_switching(shaft_page):
+    page=shaft_page
+    page.button(key="ax_power_demo").click().run()
+    assert page.checkbox(key="ax_from_power").value and page.checkbox(key="ax_with_key").value
+    page.button(key="ax_confirm").click().run()
+    assert not page.exception and len(page.get("download_button"))==6
+    assert page.session_state.ax_packet[0].best.diameter==32
+    page.chat_input(key="ax_message").set_value("平键需要多长").run()
+    assert "23.253" in page.info[0].value
+    page.chat_input(key="ax_message").set_value("扭矩改为80 N·m").run()
+    assert not page.get("download_button") and not page.checkbox(key="ax_from_power").value
+    assert page.text_input(key="ax_torque_nm").value=="80"
+    page.button(key="ax_undo_action").click().run()
+    assert page.text_input(key="ax_rpm").value=="1100"
+    page.text_input(key="ax_length").set_value("33").run()
+    assert page.error and "轮毂宽度" in page.error[0].value
+    page.button(key="ax_demo").click().run()
+    assert not page.exception and not page.checkbox(key="ax_with_key").value
+
+
+def test_shaft_form_dialogue_and_refinement(shaft_page):
+    page=shaft_page
+    assert not page.exception and not page.get("download_button")
+    page.button(key="ax_confirm").click().run()
+    assert len(page.get("download_button"))==5
+    page.chat_input(key="ax_message").set_value("比较24和28 mm").run()
+    assert "质量相差" in page.info[0].value and len(page.get("download_button"))==5
+    page.button(key="ax_refine").click().run()
+    assert page.session_state.ax_fine.first.diameter==26.6
+    page.button(key="ax_use_fine").click().run()
+    assert not page.get("download_button") and "26.6" in page.text_input(key="ax_diameters").value
+    page.button(key="ax_confirm").click().run()
+    assert page.session_state.ax_packet[0].best.diameter==26.6
+    page.button(key="ax_undo_action").click().run()
+    assert not page.get("download_button") and "26.6" not in page.text_input(key="ax_diameters").value
+    page.chat_input(key="ax_message").set_value("只保留组合1").run()
+    page.button(key="ax_confirm").click().run()
+    assert page.session_state.ax_packet[0].best.diameter==24
+    page.text_input(key="ax_x2").set_value("90").run()
+    assert page.error and not page.get("download_button")
+    page.chat_input(key="ax_message").set_value("扭矩80Nm").run()
+    assert page.text_input(key="ax_x2").value=="90" and not page.exception
+
+
+def test_shaft_change_selection_drops_old_reply_and_manual_edit_cancels_undo(shaft_page):
+    page=shaft_page
+    page.chat_input(key="ax_message").set_value("扭矩改为60Nm").run()
+    page.button(key="ax_confirm").click().run()
+    page.chat_input(key="ax_message").set_value("组合2怎么算的").run()
+    assert "108 N·m" in page.info[0].value
+    page.selectbox(key="ax_index").select_index(1).run()
+    assert not page.exception and not page.info and page.get("download_button")
+    page.chat_input(key="ax_message").set_value("哪项最接近上限").run()
+    assert "利用率" in page.info[0].value
+    page.selectbox(key="ax_case").select_index(2).run()
+    assert not page.info and page.button(key="ax_undo_action")
+    page.text_input(key="ax_x2").set_value("205").run()
+    assert not page.get("download_button") and "ax_undo_action" not in [b.key for b in page.button]
+    assert page.text_input(key="ax_x2").value=="205"
+
+
+def test_shaft_no_match_and_restoration(shaft_page):
+    from shaft_report import html_bytes
+    page=shaft_page
+    page.text_input(key="ax_bearing_cap").set_value("10").run()
+    page.button(key="ax_confirm").click().run()
+    assert not page.exception and not page.session_state.ax_packet[0].best and page.warning
+    p=page.session_state.ax_packet[0]
+    page.text_input(key="ax_fz1").set_value("25").run()
+    assert not page.get("download_button")
+    page.file_uploader[0].upload("shaft.html",html_bytes(p,2,2),"text/html").run()
+    assert not page.exception and page.text_input(key="ax_fz1").value=="-850"
+    assert not page.get("download_button")
+    page.button(key="ax_confirm").click().run()
+    assert page.session_state.ax_index==2 and page.session_state.ax_case==2
+    assert page.session_state.ax_packet[0]==p
+    page.file_uploader[0].upload("bad.html",b"bad","text/html").run()
+    assert not page.exception and page.warning and not page.get("download_button")
+
+
+def test_combination_update_requires_new_confirmation(page,monkeypatch):
+    import local_llm
+    monkeypatch.setattr(local_llm,"installed",lambda:False)
+    page.toggle(key="joint_active").set_value(True).run()
+    page.button(key="joint_combo_demo").click().run()
+    page.button(key="joint_generate").click().run()
+    p=page.session_state.joint_result[1]
+    assert len(p.ranked)==17 and page.number_input(key="lc_mix").value==2
+    plan_say(page,"组合2怎么算的")
+    assert "按合计应力" in page.session_state.joint_note and len(page.get("download_button"))==4
+    plan_say(page,"删除组合1")
+    assert not page.get("download_button") and page.number_input(key="lc_mix").value==1
+    page.button(key="j_undo").click().run()
+    assert page.number_input(key="lc_mix").value==2
+    page.text_input(key="lc_weight_1").set_value("1,-1,0").run()
+    assert page.error and not page.get("download_button")
+    page.text_input(key="lc_weight_1").set_value("1,0,1").run()
+    plan_say(page,"清空组合")
+    assert page.number_input(key="lc_mix").value==0 and not page.get("download_button")
+    page.button(key="joint_generate").click().run()
+    assert len(page.session_state.joint_result[1].ranked)==45
+
+
 def test_independent_loads_example_and_undo(page,monkeypatch):
     import local_llm
     monkeypatch.setattr(local_llm,"installed",lambda:False)

@@ -1,6 +1,10 @@
-# Cantilever beam selector
+# Mechanical Design Copilot · Cantilevers and stepped shafts
 
 [中文说明](README.md) · [Chinese walkthrough](docs/learn.md) · [Short demo of an earlier build](docs/demo.webm) · [Sample calculation report](docs/comparison40.html)
+
+Run `.\run.cmd web` and open the shaft workspace from the top of the page. The [stepped shaft walkthrough](docs/shaft.md) covers two bearing supports, signed transverse forces at two hubs, transmitted torque and up to eight load combinations. The default exercise selects a 28 mm shaft body from nine sizes. A 0.1 mm search gives 26.6 mm. The [power and parallel key example](docs/drive32.html) also checks nominal key shear and bearing pressure. The [STEP blank](docs/shaft28.step) has no keyways. The model omits stress concentration, fatigue, vibration and manufacturing details. All values are teaching assumptions.
+
+The cantilever selector also supports explicit simultaneous downward loads. Enter nonnegative factors for each base case and a separate deflection limit per combination. The [worked example](docs/combined231.html) keeps 17 of the 45 designs that passed the separate cases.
 
 Which of three rectangular sections gives the lightest beam within a deflection limit? This Windows teaching project turns a supported Chinese description into seven editable inputs. Review the load case and units, compare the sections, then select a row to inspect its 3D geometry, displacement and report. The interface and generated explanations are in Chinese.
 

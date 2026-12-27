@@ -14,7 +14,9 @@ def conditions(p):
     bore = f"，封闭内孔可通过直径 {num(p.space.bore)} mm 的圆" if p.space.bore else ""
     checks = p.space.checks
     line = criteria(p)
-    if checks.extra:
+    if checks.combinations:
+        line = line.replace("下挠 ≤", "工况 1 下挠 ≤") + f"，{checks.base_count} 个基础工况及 {len(checks.combinations)} 个组合"
+    elif checks.extra:
         line = line.replace("下挠 ≤", "工况 1 下挠 ≤") + f"，共 {1+len(checks.extra)} 个独立工况"
     if checks.factor is not None:
         line += f"，弯曲屈服安全系数 ≥ {num(checks.factor)}"
