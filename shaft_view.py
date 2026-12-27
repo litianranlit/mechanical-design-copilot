@@ -11,6 +11,8 @@ import streamlit as st
 from advisor import num
 import local_llm
 from shaft import Spec,Factors,Drive,ParallelKey,design,GOALS,NOTE,KEY_NOTE,drive_example,squared,limits
+from shaft import SpurGears,gear_example,MATE_SIDES,GEAR_NOTE
+from shaft_report import GEAR_HEAD,gear_rows
 from shaft_request import edit,updates,query,explain,number,numbers,status,summary
 from shaft_refine import refine
 from shaft_elements import matching, compare
@@ -24,6 +26,8 @@ SIZES = {"span":"轴承跨距 L（mm）","journal":"轴颈直径 d（mm）","sea
 LOADS = {"fy1":"轮毂 1 · Fy（N）","fz1":"轮毂 1 · Fz（N）",
          "fy2":"轮毂 2 · Fy（N）","fz2":"轮毂 2 · Fz（N）"}
 POWER = {"power_kw":"轴上机械功率（kW）","rpm":"转速（r/min）"}
+GEARS = {"pitch1":"轮 1 工作节圆直径（mm）","pitch2":"轮 2 工作节圆直径（mm）","pressure_deg":"工作压力角（°）"}
+SIDES = {"side1":"轮 1 配对轮方向","side2":"轮 2 配对轮方向"}
 KEY = {"width":"键宽（mm）","height":"键高（mm）","length":"平键有效长度（mm）",
        "shear_limit":"许用剪应力（MPa）","pressure_limit":"许用挤压应力（MPa）"}
 MATERIAL = {"e_mpa":"弹性模量（MPa）","poisson":"泊松比","density":"密度（kg/m³）","yield_mpa":"屈服强度（MPa）"}
@@ -38,9 +42,19 @@ def display(value):
 
 def populate_fields(data):
     state = st.session_state
+    if "gears" in data:
+        g=data["gears"]
+        state.ax_geared=g is not None
+        for k in GEARS:
+            state["ax_"+k]=display(getattr(g,k)) if g else ""
+        for k in SIDES:
+            state["ax_"+k]=getattr(g,k) if g else None
     for field,value in data.items():
-        if field=="combos":
-            state.ax_groups = "\n".join("，".join(map(display,(k.first,k.second,k.torque))) for k in value)
+        if field=="gears":
+            continue
+        elif field=="combos":
+            state.ax_groups = "\n".join(display(k.torque) if state.ax_geared else
+                                         "，".join(map(display,(k.first,k.second,k.torque))) for k in value)
         elif field=="diameters":
             state.ax_diameters = "、".join(map(display,value))
         elif field=="goal":
@@ -62,7 +76,7 @@ def start_blank():
     clear()
     state=st.session_state
     state.ax_blank=True
-    populate_fields(dict.fromkeys((*FIELDS,"torque_nm","drive","key")))
+    populate_fields(dict.fromkeys((*FIELDS,"torque_nm","drive","key","gears")))
     state.ax_diameters=""
     state.ax_groups=""
     state.ax_goal=GOALS[0]
@@ -71,15 +85,17 @@ def start_blank():
 
 def pending():
     state=st.session_state
+    loads=(GEARS | SIDES,"齿轮传动") if state.ax_geared else (LOADS,"轮毂载荷")
+    label="每行一个扭矩倍率" if state.ax_geared else "每行三个载荷系数"
     stages = [(SIZES,"安装尺寸"),({"diameters":"候选轴身直径（mm）"},"候选直径"),
-              (LOADS,"轮毂载荷"),(POWER if state.ax_from_power else {"torque_nm":"传递扭矩（N·m）"},"传动参数"),
-              (MATERIAL,"材料物性"),(LIMITS,"设计要求"),({"groups":"每行三个载荷系数"},"组合")]
+              loads,(POWER if state.ax_from_power else {"torque_nm":"传递扭矩（N·m）"},"传动参数"),
+              (MATERIAL,"材料物性"),(LIMITS,"设计要求"),({"groups":label},"组合")]
     if state.ax_with_key:
         stages.append((KEY,"平键"))
     missing = []
     for fields,stage in stages:
         names = [label for k,label in fields.items() if k not in ("mass_cap","bearing_cap")
-                 and not state.get("ax_"+k,"").strip()]
+                 and not (state.get("ax_"+k) or "").strip()]
         if names:
             missing.append((stage,names))
     return missing
@@ -90,6 +106,10 @@ def group_values():
     for i,line in enumerate(st.session_state.ax_groups.strip().splitlines(),1):
         try:
             values = numbers(line)
+            if st.session_state.ax_geared:
+                if len(values)!=1 or not values[0]:
+                    raise ValueError("直齿轮每行只写一个非零扭矩倍率。")
+                values = (0,0,values[0])
             if len(values)!=3:
                 raise ValueError("每行应有三个系数，按轮毂 1、轮毂 2、扭矩依次填写。")
             combos.append(Factors(*values))
@@ -102,6 +122,9 @@ def read():
     state = st.session_state
     data = {}
     for key,label in FIELDS.items():
+        if key in LOADS and state.ax_geared:
+            data[key]=None
+            continue
         value = state["ax_"+key].strip()
         if not value and key in ("mass_cap","bearing_cap"):
             data[key] = None
@@ -117,6 +140,8 @@ def read():
                 yield number(state.get("ax_"+field,""))
             except ValueError as exc:
                 raise ValueError(f"请核对{label}。{exc}") from None
+    if state.ax_geared:
+        data["gears"]=SpurGears(*values(GEARS),*(state.get("ax_"+k) for k in SIDES))
     if state.ax_from_power:
         data.update(torque_nm=None,drive=Drive(*values(POWER)))
     else:
@@ -138,11 +163,19 @@ def clear():
         st.session_state.pop(key,None)
 
 
-def reset(power=False):
+def gear_switch():
+    clear()
+    state=st.session_state
+    state.ax_groups=""
+    state.ax_blank=True
+    state.ax_feedback="已切换载荷来源，请重新填写组合。手填轮毂力与直齿轮载荷不会叠加。"
+
+
+def reset(power=False,gears=False):
     clear()
     st.session_state.ax_blank = False
-    populate(drive_example() if power else Spec())
-    prefix = "已载入功率与平键示例" if power else "已载入三组载荷"
+    populate(gear_example() if gears else drive_example() if power else Spec())
+    prefix = "已载入直齿轮正反转示例" if gears else "已载入功率与平键示例" if power else "已载入三组载荷"
     st.session_state.ax_feedback = prefix+"，材料与限制都是教学假设，请核对后再确认。"
 
 
@@ -191,8 +224,8 @@ def send():
     clear_answer()
     try:
         if state.get("ax_blank") and not state.get("ax_packet"):
-            changes = updates(text,group_values())
-            keys = (*FIELDS,*POWER,*KEY,"from_power","with_key","torque_nm","goal","groups","diameters")
+            changes = updates(text,group_values(),geared=state.ax_geared)
+            keys = (*FIELDS,*POWER,*KEY,*GEARS,*SIDES,"geared","from_power","with_key","torque_nm","goal","groups","diameters")
             prior = {"ax_"+k:state.get("ax_"+k,"") for k in keys}
             clear()
             state.ax_undo = prior
@@ -229,13 +262,21 @@ def sidebar():
         st.button("从空白开始设计",key="ax_blank_start",on_click=start_blank,width="stretch")
         st.button("载入阶梯轴示例",key="ax_demo",on_click=reset,width="stretch")
         st.button("载入功率与平键示例",key="ax_power_demo",on_click=reset,args=(True,),width="stretch")
+        st.button("载入直齿轮正反转示例",key="ax_gear_demo",on_click=reset,args=(True,True),width="stretch")
         st.caption("材料数据与组合系数为教学假设，实际输入须另行核实。")
         with st.expander("轴颈与安装位置",expanded=True):
             st.caption("两端轴颈等长等径，轴承居中。位置从左轴承中心量起。")
             _input(SIZES)
         with st.expander("基础载荷",expanded=True):
             st.caption("X 沿轴线向右，Z 向上。向下的力填写负数。两轮毂传递等大反向的扭矩。")
-            _input(LOADS)
+            if st.checkbox("由直齿轮传动换算轮毂力",key="ax_geared",on_change=gear_switch):
+                st.caption(GEAR_NOTE)
+                _input(GEARS)
+                for field,title in SIDES.items():
+                    st.selectbox(title,MATE_SIDES,index=None,key="ax_"+field,on_change=clear,
+                                 placeholder="从本轴指向配对轮")
+            else:
+                _input(LOADS)
             if st.checkbox("由功率和转速换算扭矩",key="ax_from_power",on_change=clear):
                 _input(POWER)
                 st.caption("使用传动轴上的机械功率，不自动估算传动效率。")
@@ -372,6 +413,10 @@ def _results(p,answer):
                      f"等效应力 {sqrt(case.equivalent2):.6g} MPa，安全系数 {sqrt(case.factor2):.6g}。")
         st.markdown("**关键截面 · 当前组合**")
         _table(STATION_HEAD,stations(case))
+        if s.gears:
+            st.markdown("**齿轮载荷换算 · 当前组合**")
+            _table(GEAR_HEAD,gear_rows(s.gears,case))
+            st.caption("切向力按绕 +X 为正。扭矩反向时切向力反向，径向分离力仍背向配对轮。")
         cross = compare(s,o,case)
         matches = sum(matching(a,b) for _,a,b in cross)
         with st.expander(f"梁单元独立复核 · {matches} / {len(cross)} 项一致"):
@@ -430,12 +475,20 @@ def page():
         diam.text_input("候选轴身直径 D（mm）",key="ax_diameters",max_chars=1000,on_change=clear)
         goal.selectbox("筛选目标",GOALS,key="ax_goal",on_change=clear)
         inputs,guide = st.columns([1,1.15])
-        inputs.text_area("组合系数　k₁，k₂，kT",key="ax_groups",height=112,max_chars=1100,on_change=clear)
-        guide.markdown("**每行一组，同时施加**")
-        guide.write("三个系数分别乘轮毂 1 的两向力、轮毂 2 的两向力和传递扭矩。负数反向，0 卸载。各行独立，最多 8 组。")
-        guide.caption("示例第二行把两处力分别放大 1.5 和 1.2 倍，扭矩放大 1.8 倍。")
-        st.chat_input("例如「扭矩改为80 N·m」「新增组合1、1、2」「比较24和28mm」",
-                      key="ax_message",max_chars=300,on_submit=send)
+        geared=state.ax_geared
+        inputs.text_area("各组扭矩倍率 kT" if geared else "组合系数　k₁，k₂，kT",
+                         key="ax_groups",height=112,max_chars=1100,on_change=clear)
+        if geared:
+            guide.markdown("**每行一个非零扭矩倍率**")
+            guide.write("最多 8 组，每组都从实际扭矩重新算两轮的切向力和径向分离力。负数代表反向。")
+            guide.caption("可分别输入 1、1.6、-1.6，每行一个数。")
+            prompt="例如「新增组合-1.5倍」「齿轮力怎么算的」「为什么反向结果不同」"
+        else:
+            guide.markdown("**每行一组，同时施加**")
+            guide.write("三个系数分别乘轮毂 1 的两向力、轮毂 2 的两向力和传递扭矩。负数反向，0 卸载。各行独立，最多 8 组。")
+            guide.caption("示例第二行把两处力分别放大 1.5 和 1.2 倍，扭矩放大 1.8 倍。")
+            prompt="例如「扭矩改为80 N·m」「新增组合1、1、2」「比较24和28mm」"
+        st.chat_input(prompt,key="ax_message",max_chars=300,on_submit=send)
         if state.get("ax_feedback"):
             st.info(state.ax_feedback)
         if state.get("ax_error"):
@@ -443,8 +496,12 @@ def page():
         if "ax_undo" in state:
             st.button("撤回上次轴设计修改",key="ax_undo_action",on_click=undo)
         with st.expander("对话示例与计算范围"):
-            st.write("修改示例　「扭矩改为80 N·m，安全系数至少2」「轮毂1向下900 N」「轴承跨距350 mm」")
-            st.write("组合示例　「组合2改为1.2、1.1、1.8」「只保留组合1」「删除组合3」")
+            if geared:
+                st.write("直齿轮参数　「齿轮1节圆直径120mm，齿轮2节圆直径160mm，压力角20°，方向+Z、+Y」")
+                st.write("扭矩倍率　「组合2改为1.2倍」「新增组合-1.5倍」「删除组合3」")
+            else:
+                st.write("修改示例　「扭矩改为80 N·m，安全系数至少2」「轮毂1向下900 N」「轴承跨距350 mm」")
+                st.write("组合示例　「组合2改为1.2、1.1、1.8」「只保留组合1」「删除组合3」")
             st.write("确认后追问　「哪个组合控制设计」「为什么不选25 mm」「优化建议」")
             st.write("核对载荷　「组合2怎么算的」「哪项最接近上限」")
             st.write("传动参数　「功率7.5 kW，转速1100 rpm」「扭矩怎么算的」「平键需要多长」")
@@ -455,12 +512,18 @@ def page():
         st.info(f"还需补充 {sum(len(fields) for _,fields in todo)} 项。下一步请核对{stage}，填写"+"、".join(names)+"。")
         st.caption("可分多轮发到对话框，也可直接填表。力分量为零时请明确填 0。未填完整前无法计算。")
         with st.expander("查看分轮输入格式"):
+            actions=("齿轮1节圆直径120mm，齿轮2节圆直径160mm，压力角20°，方向+Z、+Y",) if geared else (
+                     "轮毂1侧向力300N，轮毂1向下850N，轮毂2侧向力-400N，轮毂2向下500N",)
+            torque="功率7.5kW，转速1100rpm" if state.ax_from_power else "扭矩65Nm"
+            examples=(*actions,torque) if geared or state.ax_from_power else (actions[0]+"，"+torque,)
             for example in ("轴承跨距300mm，轴颈直径20mm，轴颈长18mm，轮毂1位置80mm，轮毂2位置220mm，轮毂宽32mm",
                             "轴身直径22、24、25、28、30、32、35、38、40mm",
-                            "轮毂1侧向力300N，轮毂1向下850N，轮毂2侧向力-400N，轮毂2向下500N，扭矩65Nm",
+                            *examples,
                             "弹性模量200GPa，泊松比0.3，密度7850kg/m³，屈服强度200MPa",
-                            "安全系数至少2，位移上限0.15mm，扭角上限0.25°","新增组合1、1、1"):
+                            "安全系数至少2，位移上限0.15mm，扭角上限0.25°","新增组合1倍" if geared else "新增组合1、1、1"):
                 st.code(example,language=None,wrap_lines=True)
+            if state.ax_with_key:
+                st.code("平键8×7×24mm，许用剪应力50MPa，许用挤压应力90MPa",language=None,wrap_lines=True)
         return
     try:
         spec = read()
@@ -480,6 +543,11 @@ def page():
         k=spec.key
         st.caption(f"每个轮毂配一根 {num(k.width)} × {num(k.height)} × {num(k.length)} mm 平键。"
                    f"许用剪应力 {num(k.shear_limit)} MPa，许用挤压应力 {num(k.pressure_limit)} MPa。")
+    if spec.gears:
+        st.caption(GEAR_NOTE)
+        _table(("组合","扭矩 N·m","轮 1 Fy N","轮 1 Fz N","轮 2 Fy N","轮 2 Fz N"),
+               ((str(i),f"{t/1000:.7g}",*(f"{f:.7g}" for f in (y,z,u,v)))
+                for i,(y,z,u,v,t) in enumerate(map(spec.actions,spec.combos),1)))
     if st.button("确认并校核传动轴",type="primary",key="ax_confirm"):
         with st.spinner("逐个直径复算各载荷组合…"):
             p = design(spec)

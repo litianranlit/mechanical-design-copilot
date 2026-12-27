@@ -1,7 +1,7 @@
 """双支承实心阶梯轴的静力初筛。X 沿轴线，左轴承中心为原点，Z 向上。"""
 from dataclasses import dataclass
 from fractions import Fraction
-from math import isfinite, sqrt
+from math import isfinite, sqrt, radians, tan
 
 from advisor import exact
 from portfolio import PI
@@ -17,6 +17,10 @@ NOTE = ("静力教学初筛。支承简化为两处无弯矩的理想支点，�
         "不能据此判断零件可制造或可安全运行。")
 LIGHT, STIFF, STRONG = "质量优先", "轮毂位移最小", "名义安全系数最大"
 GOALS = (LIGHT, STIFF, STRONG)
+MATE_SIDES = ("+Y","-Y","+Z","-Z")
+GEAR_NOTE = ("两只外啮合直齿圆柱齿轮安装在同一中间轴上，每只与另一根轴上的齿轮啮合。"
+             "方向从本轴指向对应的配对轮中心。忽略摩擦和损耗，轮 1 和轮 2 上的转矩分别为 +T 和 −T。"
+             "仅换算静态载荷，不验证齿面、齿根、啮合几何或干涉，不生成轮齿。")
 
 
 def _within(value, low, high, title):
@@ -53,6 +57,37 @@ class Drive:
     @property
     def torque_nm(self):
         return 30000*exact(self.power_kw)/(PI*exact(self.rpm))
+
+
+@dataclass(frozen=True)
+class SpurGears:
+    pitch1: float
+    pitch2: float
+    pressure_deg: float
+    side1: str
+    side2: str
+
+    def __post_init__(self):
+        for diameter in (self.pitch1,self.pitch2):
+            _within(diameter,.01,1e5,"直齿轮工作节圆直径（mm）")
+        _within(self.pressure_deg,1,45,"工作压力角（°）")
+        if self.side1 not in MATE_SIDES or self.side2 not in MATE_SIDES:
+            raise ValueError("请选择两处配对轮中心相对本轴的方向。")
+
+    @property
+    def slope(self):
+        # 统一取 15 位有效数字，抑制平台间三角函数末位的差异。
+        return Fraction(format(tan(radians(self.pressure_deg)),".15g"))
+
+    def components(self,torque_nmm):
+        """力沿离开配对轮的径向与绕 +X 的切向分解。扭矩反向时只有切向反向。"""
+        T = exact(torque_nmm)
+        slope = self.slope
+        for d,side,moment in ((self.pitch1,self.side1,T),(self.pitch2,self.side2,-T)):
+            uy,uz = {"+Y":(1,0),"-Y":(-1,0),"+Z":(0,1),"-Z":(0,-1)}[side]
+            ft = 2*moment/exact(d)
+            fr = abs(ft)*slope
+            yield ft,fr,-uy*fr-uz*ft,-uz*fr+uy*ft
 
 
 @dataclass(frozen=True)
@@ -94,10 +129,10 @@ class Spec:
     x1: float = 80
     x2: float = 220
     hub_width: float = 32
-    fy1: float = 300
-    fz1: float = -850
-    fy2: float = -400
-    fz2: float = -500
+    fy1: float | None = 300
+    fz1: float | None = -850
+    fy2: float | None = -400
+    fz2: float | None = -500
     torque_nm: float | None = 65
     e_mpa: float = 200000
     poisson: float = .3
@@ -112,6 +147,7 @@ class Spec:
     goal: str = LIGHT
     drive: Drive | None = None
     key: ParallelKey | None = None
+    gears: SpurGears | None = None
 
     def __post_init__(self):
         for v in (self.span,self.journal,self.seat,self.x1,self.x2,self.hub_width):
@@ -140,8 +176,17 @@ class Spec:
                 raise ValueError("平键有效长度不能超过轮毂宽度。")
             if max(self.key.width,self.key.height)>=min(self.diameters):
                 raise ValueError("平键宽和高都应小于最小候选轴身直径。")
-        for x in (self.fy1,self.fz1,self.fy2,self.fz2):
-            _within(x,-1e8,1e8,"力（N）或扭矩（N·m）")
+        manual=(self.fy1,self.fz1,self.fy2,self.fz2)
+        if self.gears is None:
+            for x in manual:
+                _within(x,-1e8,1e8,"力（N）或扭矩（N·m）")
+        else:
+            if not isinstance(self.gears,SpurGears) or any(x is not None for x in manual):
+                raise ValueError("直齿轮换算与手填轮毂力不能同时使用。")
+            if max(self.diameters)>=min(self.gears.pitch1,self.gears.pitch2):
+                raise ValueError("所有候选轴径必须小于两只齿轮的工作节圆直径。")
+            if not self.base_torque:
+                raise ValueError("齿轮传动的基础扭矩不能为零。")
         for name,value in (("弹性模量",self.e_mpa),("密度",self.density),("屈服强度",self.yield_mpa),
                            ("轮毂位移上限",self.displacement),("相对扭角上限",self.twist_deg)):
             _within(value,1e-9,1e9,name)
@@ -162,6 +207,12 @@ class Spec:
 
     def actions(self, combo):
         k,h,t = map(exact,(combo.first,combo.second,combo.torque))
+        if self.gears:
+            if k or h:
+                raise ValueError("直齿轮模式只允许设置扭矩倍率，不能独立指定轮毂力系数。")
+            T = t*self.base_torque*1000
+            (_,_,y,z),(_,_,u,v) = self.gears.components(T)
+            return y,z,u,v,T
         return (k*exact(self.fy1),k*exact(self.fz1),h*exact(self.fy2),h*exact(self.fz2),
                 t*self.base_torque*1000)
 
@@ -361,6 +412,12 @@ def response(s, diameter, index, flexibility):
 def drive_example():
     """使用假设许用应力，演示连接限制如何影响选型。"""
     return Spec(torque_nm=None,drive=Drive(7.5,1100),key=ParallelKey(8,7,24,50,90))
+
+
+def gear_example():
+    return Spec(torque_nm=None,drive=Drive(7.5,1100),key=ParallelKey(8,7,24,50,90),
+                fy1=None,fz1=None,fy2=None,fz2=None,gears=SpurGears(120,160,20,"+Z","+Y"),
+                combos=tuple(Factors(0,0,k) for k in (1,1.6,-1.6)))
 
 
 def design(spec):

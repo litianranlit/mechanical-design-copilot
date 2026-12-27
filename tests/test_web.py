@@ -53,6 +53,51 @@ def test_build_shaft_from_blank_in_six_turns(shaft_page):
     assert page.session_state.ax_packet[0].best.diameter==24
 
 
+def test_shaft_gears_restore_and_reversal(shaft_page):
+    from shaft import gear_example
+    from shaft_report import html_bytes
+    page=shaft_page
+    page.button(key="ax_gear_demo").click().run()
+    assert page.checkbox(key="ax_geared").value and page.selectbox(key="ax_side1").value=="+Z"
+    assert page.text_area(key="ax_groups").value.splitlines()==["1","1.6","-1.6"]
+    page.button(key="ax_confirm").click().run()
+    assert not page.exception and len(page.get("download_button"))==6
+    p=page.session_state.ax_packet[0]
+    assert p.spec==gear_example() and p.best.diameter==30
+    page.chat_input(key="ax_message").set_value("为什么反向结果不同").run()
+    assert "只有切向力换向" in page.info[0].value
+    page.chat_input(key="ax_message").set_value("轮毂1向下100N").run()
+    assert page.warning and page.session_state.ax_packet[0]==p
+    page.chat_input(key="ax_message").set_value("新增组合-2倍").run()
+    assert not page.get("download_button") and page.text_area(key="ax_groups").value.endswith("-2")
+    page.button(key="ax_undo_action").click().run()
+    page.checkbox(key="ax_geared").uncheck().run()
+    assert not page.exception and not page.text_area(key="ax_groups").value
+    assert not page.text_input(key="ax_fy1").value and not page.get("download_button")
+    page.file_uploader[0].upload("gears.html",html_bytes(p,1,2),"text/html").run()
+    page.button(key="ax_confirm").click().run()
+    assert page.session_state.ax_packet[0]==p and page.session_state.ax_case==2
+    page.selectbox(key="ax_side1").select("-Z").run()
+    assert not page.get("download_button")
+    page.text_area(key="ax_groups").set_value("1、1、1").run()
+    assert page.error and "每行只写一个" in page.error[0].value
+
+
+def test_shaft_empty_gear_intake(shaft_page):
+    page=shaft_page
+    page.button(key="ax_blank_start").click().run()
+    page.checkbox(key="ax_geared").check().run()
+    assert "21 项" in page.info[-1].value
+    messages=[c.value for c in page.code]
+    assert len(messages)==7
+    for msg in messages:
+        page.chat_input(key="ax_message").set_value(msg).run()
+        assert not page.exception and not page.warning
+    page.button(key="ax_confirm").click().run()
+    assert page.session_state.ax_packet[0].spec.gears.pitch1==120
+    assert len(page.get("download_button"))==5
+
+
 def test_drive_and_key_switching(shaft_page):
     page=shaft_page
     page.button(key="ax_power_demo").click().run()

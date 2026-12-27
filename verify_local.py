@@ -46,6 +46,7 @@ def fresh_environment(folder, wheels):
     run("空环境复算组合、传动轴和平键示例", 20, "-S", "design_examples.py")
     run("空环境复算传动轴核算单", 20, "-S", "shaft_report.py", "docs/drive32.html")
     run("空环境逐项梁单元复核", 20, "-S", "shaft_elements.py", "docs/drive32.html")
+    run("直齿轮正反转逐项梁单元复核", 20, "-S", "shaft_elements.py", "docs/gears30.html")
     run("空环境复算同时加载选型单", 20, "-S", "portfolio_report.py", "docs/combined231.html")
     run("空环境核对联合选型与几何文件", 30, "-S", "portfolio_audit.py", "--full", "--cases", "30")
     if wheels:
@@ -88,6 +89,7 @@ def verify(folder, args):
             run("悬臂梁同时加载、贡献解释及重载", 150, "browser_check.py", "--combined")
             run("传动轴实体、载荷组合与核算单", 150, "browser_check.py", "--shaft")
             run("功率换算、平键及六项下载", 150, "browser_check.py", "--drive")
+            run("直齿轮换算、反转和核算单恢复", 150, "browser_check.py", "--gears")
             run("决策单窄屏和最大规模打印", 90, "browser_check.py", "--plan-print")
     run("近邻建议留出检查", 15, "-S", "local_tags.py")
     run("学习教程交互示例", 15, "-S", "-m", "doctest", "docs/learn.md")

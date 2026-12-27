@@ -1,10 +1,11 @@
 """用等价输入和全网格枚举复核两类设计。单次通过模式与整数种子复现。"""
 from collections import Counter
 from dataclasses import replace
+from math import atan2, degrees, isclose
 from random import Random
 
 from advisor import exact
-from shaft import Factors, design, limits, GOALS
+from shaft import Factors, SpurGears, MATE_SIDES, design, limits, GOALS
 from shaft_audit import sample, audit_exports
 from shaft_elements import verify_rows
 from shaft_refine import refine
@@ -154,7 +155,38 @@ def fine_beam(seed):
     return Counter(rows=dense.total,eligible=f.valid,searches=2,probes=f.evaluated)
 
 
-MODES={f.__name__:f for f in (capacity,symmetry,superposition,fine_shaft,dialogue,fine_beam)}
+def gears(seed):
+    """从两处横向力反求接触力矩和工作压力角。每连续 16 组覆盖四向配对。"""
+    r=Random(seed)
+    g=SpurGears(r.randint(85,250),r.randint(85,250),r.randint(10,450)/10,
+                MATE_SIDES[seed%4],MATE_SIDES[seed//4%4])
+    k=r.randint(11,30)/10
+    s=replace(mixed_spec(seed),gears=g,fy1=None,fy2=None,fz1=None,fz2=None,
+              combos=tuple(Factors(0,0,v) for v in (1,k,-k)))
+    p=design(s)
+    rows=checks=0
+    for o in p.options:
+        for c in o.results:
+            y,z,u,v,t=c.actions
+            for dy,dz,d,side,moment in ((y,z,g.pitch1,g.side1,t),(u,v,g.pitch2,g.side2,-t)):
+                # 从作用点与实际力的叉积求转矩，从点积求指向轴心的分量。
+                sign=1 if side[0]=="+" else -1
+                py,pz=(sign*exact(d)/2,0) if side[1]=="Y" else (0,sign*exact(d)/2)
+                cross=py*dz-pz*dy
+                inward=-py*dy-pz*dz
+                require(cross==moment and inward>0,"齿轮接触力方向或力矩")
+                require(isclose(degrees(atan2(inward,abs(cross))),g.pressure_deg,abs_tol=2e-12),"反求工作压力角")
+            for j in (0,1):
+                require(c.reactions[0][j]+c.reactions[1][j]+c.actions[j]+c.actions[j+2]==0,"支点合力")
+                require(c.reactions[1][j]*exact(s.span)+c.actions[j]*exact(s.x1)+
+                        c.actions[j+2]*exact(s.x2)==0,"支点力矩")
+            rows+=1
+        checks+=len(verify_rows(s,o,o.results[(seed+rows//3)%3]))
+    audit_exports(p,seed)
+    return Counter(rows=rows,element_values=checks,eligible=len(p.feasible))
+
+
+MODES={f.__name__:f for f in (capacity,symmetry,superposition,fine_shaft,dialogue,fine_beam,gears)}
 
 
 def run(mode,seed,cases):

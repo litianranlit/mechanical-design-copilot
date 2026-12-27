@@ -44,6 +44,10 @@
 
 ## 在另一台 Windows x64 电脑准备模型
 
+本项目只提供调用接口。下列两个组件单独获取，分别见 [Qwen3-4B-GGUF 模型说明与 Apache-2.0 许可](https://huggingface.co/Qwen/Qwen3-4B-GGUF) 和 [llama.cpp 的 MIT 许可](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE)。没有安装这些文件时，网页仍可按规则输入、校核、对比和导出。
+
+在传动轴页面，输入命令和追问由明确的中文规则解析。启用「本机 Qwen 组织解读」后，模型从已算出的依据中选择解释内容。示例扭矩、轮毂力、候选排序和梁单元复核均由计算程序生成。
+
 模型和推理工具位于项目的同级目录，不随源码包分发。使用可信来源，下载后用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 核对文件。将工具压缩包完整解压，保留同目录的 DLL。
 
 | 文件 | SHA-256 |

@@ -167,7 +167,7 @@ def audit_exports(p,seed):
         raise ValueError("核算单回放失败")
     rows = csv.reader(StringIO(csv_bytes(p).decode("utf-8-sig")))
     header = tuple(next(rows))
-    if header[:len(FIELDS)]!=FIELDS or len(header)!=len(FIELDS)+(4 if s.key else 0):
+    if header[:len(FIELDS)]!=FIELDS or len(header)!=len(FIELDS)+(4 if s.key else 0)+(9 if s.gears else 0):
         raise ValueError("列名不一致")
     for o in p.options:
         for r in o.results:
@@ -175,7 +175,15 @@ def audit_exports(p,seed):
             if len(row)!=len(header) or row[25]!=r.critical.label or int(row[3])!=r.number:
                 raise ValueError("CSV 行未对应组合")
             if s.key:
-                close(float(row[-1]),float(r.key.length_needed))
+                close(float(row[len(FIELDS)+3]),float(r.key.length_needed))
+            if s.gears:
+                if row[4:6]!=["",""] or row[-6:-4]!=["方向 "+s.gears.side1,"方向 "+s.gears.side2]:
+                    raise ValueError("齿轮输入与 CSV 不符")
+                for i,value in enumerate(r.actions[:4],7):
+                    close(float(row[i]),float(value))
+                for i,(ft,fr,_,_) in enumerate(s.gears.components(r.actions[4])):
+                    close(float(row[-4+2*i]),float(ft))
+                    close(float(row[-3+2*i]),float(fr))
             for k,value in ((0,o.diameter),(1,o.mass),(11,r.actions[4]/1000),
                             (12,r.reactions[0][0]),(15,r.reactions[1][1]),(24,r.twist),
                             (26,sqrt(r.equivalent2)),(27,sqrt(r.factor2))):

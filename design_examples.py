@@ -6,7 +6,7 @@ import argparse
 from demo import combined_example
 from portfolio import optimize
 import portfolio_report as beam_report
-from shaft import Spec,drive_example,design
+from shaft import Spec,drive_example,gear_example,design
 from shaft_geometry import stl,step,dxf,key_step
 import shaft_report
 
@@ -18,6 +18,9 @@ def files():
     joint = optimize(*combined_example())
     yield "combined231.html",beam_report.html_bytes(joint)
     yield "combined231.csv",beam_report.csv_bytes(joint)
+    gears=design(gear_example())
+    yield "gears30.html",shaft_report.html_bytes(gears,0,1)
+    yield "gears30.csv",shaft_report.csv_bytes(gears)
     for name,s in (("shaft28",Spec()),("drive32",drive_example())):
         p = design(s)
         D = p.best.diameter

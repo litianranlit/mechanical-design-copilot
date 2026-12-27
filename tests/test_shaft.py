@@ -7,6 +7,7 @@ import re
 import pytest
 
 from shaft import Spec,Factors,Drive,ParallelKey,drive_example,design,compliance,LIMITS,GOALS,STIFF,STRONG,limits
+from shaft import gear_example,SpurGears
 from shaft_audit import check,check_refinement,sample
 from shaft_diagram import curves
 from shaft_elements import verify_rows,solve
@@ -21,6 +22,51 @@ def test_equivalent_designs_and_dense_reference(mode):
     import design_invariants
     stats=design_invariants.run(mode,81110001,1)
     assert stats["rows"]>0
+
+
+@pytest.mark.parametrize("seed",range(16))
+def test_directions_gear_torque_balance_and_files(seed):
+    from design_invariants import gears
+    assert gears(94260000+seed)["element_values"]>=20
+
+
+def test_reversing_gear_flips_only_tangential_forces():
+    s=gear_example()
+    p=design(s)
+    assert len(p.feasible)==5 and p.best.diameter==30 and refine(s).first.diameter==28.2
+    a,b,c=p.best.results
+    assert a.actions[0]==pytest.approx(-1085.147339)
+    y,z,u,v,t=b.actions
+    assert c.actions==(-y,z,u,-v,-t)
+    assert b.twist==-c.twist and b.key==c.key
+    assert sqrt(b.move2)==pytest.approx(.1168108043)
+    assert sqrt(c.move2)==pytest.approx(.061471758)
+    assert "反向" in query(p,30,"齿轮力怎么算的")
+    assert "齿轮" in query(p,30,"组合3怎么算的") or "压力角" in query(p,30,"组合3怎么算的")
+    changed=edit(s,"齿轮1节圆直径120mm，齿轮2节圆直径175mm，压力角20°，方向+Z、-Y")
+    assert changed.gears==SpurGears(120,175,20,"+Z","-Y")
+    assert edit(s,"组合3改为-2倍").combos[-1]==Factors(0,0,-2)
+    assert edit(s,"新增组合-3倍").combos[-1]==Factors(0,0,-3)
+    raw=html_bytes(p,2,2)
+    assert verify(raw)==(p,2,2)
+    with pytest.raises(ValueError):
+        verify(raw.replace(b"+Z",b"-Z"))
+
+
+@pytest.mark.parametrize("cmd",["轮毂1向下100N","新增组合0倍","扭矩0Nm","组合2改为1、1、2","轴身直径30、120mm"])
+def test_mixed_inputs_cannot_overwrite_gear_forces(cmd):
+    with pytest.raises(ValueError):
+        edit(gear_example(),cmd)
+
+
+@pytest.mark.parametrize("change",[dict(pitch1=0),dict(pressure_deg=60),dict(side2="X"),dict(side1=None)])
+def test_invalid_gear_geometry(change):
+    with pytest.raises(ValueError):
+        replace(gear_example().gears,**change)
+    with pytest.raises(ValueError):
+        replace(gear_example(),fy2=0)
+    with pytest.raises(ValueError):
+        replace(gear_example(),combos=(Factors(),))
 
 
 def test_partial_input_has_no_implicit_defaults():

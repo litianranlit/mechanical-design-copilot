@@ -36,6 +36,24 @@
 
 [网页效果](drive.png) · [含平键的核算单](drive32.html) · [组合 CSV](drive32.csv) · [未开槽轴 STEP](drive32.step) · [单根平键 STEP](key8.step)
 
+## 直齿轮中间轴的正转与反转
+
+点「载入直齿轮正反转示例」。中间轴上的两个齿轮分别与外部的配对轮啮合。轮 1 接收转矩，轮 2 输出转矩，二者在中间轴上相距 140 mm。轮 1 的配对轮位于本轴上方（+Z），轮 2 的配对轮位于 +Y。用的是本轴上两个轮的**工作节圆直径**，依次为 120 和 160 mm。共同工作压力角为 20°。计算前先核对页面列出的每组横向力，再点确认。
+
+把该组扭矩换成 N·mm，分别以 T、−T 作用于两个轮。沿绕 +X 的切线取正，切向力 Ft = 2T/d，径向分离力大小 Fr = |Ft| tan α。分离力从配对轮指向本轴。扭矩反转时只有切向力反向。忽略损耗、摩擦、动载与轴向力。[Union College 齿面力分解讲义](https://rbb.union.edu/courses/MER419/content/data/Lectures/MER419%20L19%20Spur%20Gear%20Bending%20Stress.pdf#page=3) · [Auburn 大学齿轮作用力表](https://www.eng.auburn.edu/~dbeale/MECH4240-50/Quick_Overview_MECH3230_Mechanical_Components1.pdf#page=19)
+
+| 扭矩倍率 | 轮 1 的 (Fy, Fz) N | 轮 2 的 (Fy, Fz) N | Ø30 最大轮毂合位移 mm | 名义等效应力 MPa |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | (−1085.15, −394.96) | (−296.22, −813.86) | 0.07301 | 37.19 |
+| 1.6 | (−1736.24, −631.94) | (−473.95, −1302.18) | 0.11681 | 59.51 |
+| −1.6 | (1736.24, −631.94) | (−473.95, 1302.18) | 0.06147 | 48.67 |
+
+同样是 7.5 kW、1100 r/min 和 8 × 7 × 24 mm 平键，改用上表的三个倍率与换算载荷后，9 个候选有 5 个入围。Ø28 的轮毂位移约 0.15386 mm，超过 0.15 mm 上限。初始推荐 Ø30，细化后为 Ø28.2。问「为什么反向结果不同」「组合3怎么算的」可以查看原因。可用「新增组合-2倍」或「组合2改为1.2倍」修改。齿轮换算模式每行仅输入一个非零扭矩倍率，CSV 中两个独立轮毂力系数栏留空。
+
+可选配对方向为 +Y、−Y、+Z、−Z。用「齿轮1节圆直径120mm，齿轮2节圆直径160mm，压力角20°，方向+Z、+Y」同时修改参数。工作压力角输入范围 1° 到 45°，只支持外啮合直齿轮。候选轴身直径须小于两个工作节圆直径。仍需另行检查轮毂、实际齿根与安装空间。示例只把齿面力换算为输入，未校核齿面承载能力或齿根疲劳，也不生成齿形。
+
+[直齿轮页面](gears.png) · [正反转核算单](gears30.html) · [载荷与结果 CSV](gears30.csv)
+
 ## 中文对话与恢复
 
 要从自己的需求开始，点击「从空白开始设计」。这会清空示例尺寸、载荷、材料、组合和限制，默认按质量排序。助手会提示还缺多少项，点击「查看分轮输入格式」可看到六条可复制的示范语句。逐条发送后得到只有一个基础组合的算例，质量优先选 Ø24 mm。继续发「新增组合1.5、1.2、1.8」，重新确认后首选变为 Ø28 mm。某方向没有力时请明确填 0。空白输入不会自动使用样例值。
@@ -84,9 +102,11 @@
 .\.venv\Scripts\python.exe -X utf8 -S shaft_audit.py --full --cases 100
 .\.venv\Scripts\python.exe -X utf8 -S design_examples.py
 .\.venv\Scripts\python.exe -X utf8 -S design_invariants.py all --seed 81110001 --cases 1
+.\.venv\Scripts\python.exe -X utf8 -S design_invariants.py gears --seed 94260000 --cases 16
 .\.venv\Scripts\python.exe -X utf8 -m pytest tests/test_shaft.py
 .\.venv\Scripts\python.exe -X utf8 browser_check.py --shaft
 .\.venv\Scripts\python.exe -X utf8 browser_check.py --drive
+.\.venv\Scripts\python.exe -X utf8 browser_check.py --gears
 ```
 
 [等价输入检查](../design_invariants.py)可将 `all` 换成单项模式。用 `capacity` 跑满 60 × 8 的输入，`symmetry` 镜像翻转两处载荷和支承，`superposition` 用三个单独作用的基础载荷重建各分量，`dialogue` 从中文指令复原组合。另有 `fine_shaft` 和 `fine_beam` 把细化结果与逐档枚举比较。出现差异时，按报出的模式和种子单独复跑。

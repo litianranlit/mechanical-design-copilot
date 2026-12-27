@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 
 from advisor import num
-from shaft import Spec, Factors, Drive, ParallelKey, NOTE, KEY_NOTE, design, squared
+from shaft import Spec, Factors, Drive, ParallelKey, SpurGears, NOTE, KEY_NOTE, GEAR_NOTE, design, squared
 from shaft_request import status,control,explain
 from shaft_diagram import layout
 
@@ -59,20 +59,35 @@ def reactions(r):
         yield (label,f"{y:.7g}",f"{z:.7g}",f"{sqrt(y*y+z*z):.7g}")
 
 
+GEAR_HEAD=("轮毂","节圆直径 mm","配对轮方向","切向力 N","分离力 N","Fy N","Fz N")
+
+
+def gear_rows(g,case):
+    for i,((ft,fr,fy,fz),d,side) in enumerate(zip(g.components(case.actions[4]),(g.pitch1,g.pitch2),
+                                               (g.side1,g.side2),strict=True),1):
+        yield (str(i),num(d),side,*(f"{v:.7g}" for v in (ft,fr,fy,fz)))
+
+
 def csv_bytes(p):
     data = StringIO(newline="")
     writer = csv.writer(data)
-    writer.writerow(FIELDS+(("切向力_N","平键剪应力_MPa","平键挤压应力_MPa","平键所需长度_mm") if p.spec.key else ()))
+    g=p.spec.gears
+    gear_head=("节圆直径1_mm","节圆直径2_mm","工作压力角_deg","配对轮1","配对轮2",
+               "轮1切向力_N","轮1分离力_N","轮2切向力_N","轮2分离力_N") if g else ()
+    writer.writerow(FIELDS+(("切向力_N","平键剪应力_MPa","平键挤压应力_MPa","平键所需长度_mm") if p.spec.key else ())+gear_head)
     for o in p.options:
         for r,k in zip(o.results,p.spec.combos,strict=True):
             quantities = (*r.actions[:4],r.actions[4]/1000,*r.reactions[0],*r.reactions[1],
                           *(sqrt(squared(v)) for v in r.reactions),*r.moves[0],*r.moves[1],
                           *(sqrt(squared(v)) for v in r.moves),r.twist)
             key_values = () if not r.key else (r.key.force,r.key.shear,r.key.pressure,r.key.length_needed)
-            writer.writerow([o.diameter,f"{o.mass:.17g}",status(o),r.number,k.first,k.second,k.torque,
+            gear_data=() if not g else (g.pitch1,g.pitch2,g.pressure_deg,"方向 "+g.side1,"方向 "+g.side2,
+                                        *(f"{v:.17g}" for row in g.components(r.actions[4]) for v in row[:2]))
+            writer.writerow([o.diameter,f"{o.mass:.17g}",status(o),r.number,
+                             "" if g else k.first,"" if g else k.second,k.torque,
                              *(f"{v:.17g}" for v in quantities),r.critical.label,
                              sqrt(r.equivalent2),sqrt(r.factor2),"、".join(r.failures) or "满足",
-                             *(f"{v:.17g}" for v in key_values)])
+                             *(f"{v:.17g}" for v in key_values),*gear_data])
     return data.getvalue().encode("utf-8-sig")
 
 
@@ -106,7 +121,7 @@ def html_bytes(plan,selected=0,combo=0):
     o = plan.options[selected]
     r = o.results[combo]
     data = asdict(s)
-    for k in ("drive","key"):
+    for k in ("drive","key","gears"):
         if data[k] is None:
             data.pop(k)
     doc = json.dumps(dict(spec=data,selected=selected,combo=combo),ensure_ascii=False,separators=(",",":"))
@@ -121,6 +136,13 @@ def html_bytes(plan,selected=0,combo=0):
                        "<p>切向力 F = 2|T|/D，剪切面积为键宽乘有效长度，承压面积为一半键高乘有效长度。"
                        "所需有效长度取剪切与挤压要求中的较大值。"+KEY_NOTE+"</p>")
     limit = lambda v,unit: "不限" if v is None else num(v)+" "+unit
+    g=s.gears
+    basis=(f'直齿轮按各组合扭矩重新计算横向力。工作压力角 {num(g.pressure_deg)}°，' if g else
+           f'基础载荷（N）为 ({num(s.fy1)}, {num(s.fz1)}) 与 ({num(s.fy2)}, {num(s.fz2)})，')
+    if g:
+        source+=(f"<h2>组合 {combo+1} 的齿轮载荷换算</h2>"+_table(GEAR_HEAD,gear_rows(g,r))+
+                 f"<p>{GEAR_NOTE}</p><p>Ft = 2T/d，T 取各轮有符号的转矩（N·mm）。切向正向绕 +X。"
+                 "Fr = |Ft| tan α，方向远离配对轮。基础扭矩换向时，径向分离力方向不变。</p>")
     parts = ['<!doctype html><html lang="zh-CN"><meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width, initial-scale=1">',
              '<title>阶梯轴载荷组合核算单</title><style>',CSS,'</style><body>',
@@ -130,11 +152,11 @@ def html_bytes(plan,selected=0,combo=0):
              f'<h2>查看轴身 Ø{num(o.diameter)} mm　·　{status(o)}</h2>',layout(s,o.diameter),
              '<p>沿轴线向右为 X，原点在左轴承 A 中心，Z 向上。两轮毂分别施加一组 Y、Z 向力，'
              '扭矩在两轮毂之间传递，作用与反作用等大反向。下表为组合系数乘以基础载荷后的实际输入。</p>',
-             _table(("组合","系数 k₁ / k₂ / kT","F₁y N","F₁z N","F₂y N","F₂z N","T N·m"),
-                    [(q.number," / ".join(map(num,(k.first,k.second,k.torque))),
+             _table(("组合","扭矩倍率" if g else "系数 k₁ / k₂ / kT","F₁y N","F₁z N","F₂y N","F₂z N","T N·m"),
+                    [(q.number,num(k.torque) if g else " / ".join(map(num,(k.first,k.second,k.torque))),
                       *(f"{v:.8g}" for v in q.actions[:4]),f"{q.actions[4]/1000:.8g}")
                      for q,k in zip(o.results,s.combos,strict=True)]),
-             f'<p>基础载荷（N）为 ({num(s.fy1)}, {num(s.fz1)}) 与 ({num(s.fy2)}, {num(s.fz2)})，'
+             f'<p>{basis}'
              f'基础扭矩 {s.base_torque:.10g} N·m。每组内同时加载，各组分别筛选。</p>',source,
              f'<p>输入材料参数　E = {num(s.e_mpa)} MPa，ν = {num(s.poisson)}，G ≈ {s.shear:.8g} MPa，'
              f'密度 {num(s.density)} kg/m³，屈服强度 {num(s.yield_mpa)} MPa。请按实际材料核实。</p>',
@@ -173,6 +195,8 @@ def verify(raw):
             spec["drive"] = Drive(**spec["drive"])
         if "key" in spec:
             spec["key"] = ParallelKey(**spec["key"])
+        if "gears" in spec:
+            spec["gears"] = SpurGears(**spec["gears"])
         plan = design(Spec(**spec))
         i,j = data["selected"],data["combo"]
         expected = html_bytes(plan,i,j)

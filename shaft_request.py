@@ -7,7 +7,7 @@ import re
 from advisor import num,exact
 from design_query import NUM, compact_query
 from design_ai import compose_evidence
-from shaft import Factors, Drive, ParallelKey, LIGHT, STIFF, STRONG, LIMITS, _within, limits
+from shaft import Factors, Drive, ParallelKey, SpurGears, LIGHT, STIFF, STRONG, LIMITS, _within, limits
 
 SIGNED = rf"[+-]?{NUM}"
 SET = r"(?:改为|改成|调到|设为|调整为|设成|为|=|:|不超过|≤|<=)?"
@@ -73,13 +73,21 @@ def _changes(piece):
     raise ValueError("无法完整理解这条修改。请按示例写出参数和单位，表单保持不变。")
 
 
-def updates(text,combos=()):
+def updates(text,combos=(),*,geared=False):
     """解析一轮完整输入，缺项由表单追问，未出现的字段不赋默认值。"""
     if len(text)>300:
         raise ValueError("单条修改限 300 字。")
     raw = re.sub(r"(?i)(kg/m)³",r"\g<1>3",text)
     t = re.sub(r"^(?:帮我|请|把|将|再)+","",compact_query(raw).rstrip("。"))
     combos = list(combos)
+    if geared:
+        if m:=re.fullmatch(rf"齿轮1节圆直径({NUM})mm[,、;]齿轮2节圆直径({NUM})mm[,、;]"
+                           rf"(?:工作)?压力角({NUM})(?:°|度)[,、;]方向([+-][YZ])[,、;]([+-][YZ])",t,re.I):
+            return dict(gears=SpurGears(*map(number,m.groups()[:3]),m[4].upper(),m[5].upper()))
+        if m:=re.fullmatch(rf"(新增组合|添加组合|组合[1-8](?:改为|改成|设为))({SIGNED})倍",t):
+            t=m[1]+"0、0、"+m[2]
+        elif re.match(r"(新增组合|添加组合|组合[1-8])",t):
+            raise ValueError("直齿轮组合请写成「新增组合-1.5倍」或「组合2改为1.2倍」。")
     if m:=re.fullmatch(rf"(?:轴上|传递)?功率{SIMPLE}({NUM})kW[,、;]转速{SIMPLE}({NUM})(?:rpm|r/min|转/分)",t,re.I):
         return dict(torque_nm=None,drive=Drive(number(m[1]),number(m[2])))
     if t=="关闭平键校核":
@@ -122,6 +130,8 @@ def updates(text,combos=()):
     changes = {}
     for piece in re.split("[,;、]",t):
         key,value = _changes(piece)
+        if geared and key in ("fy1","fz1","fy2","fz2"):
+            raise ValueError("当前按直齿轮换算载荷。请先关闭齿轮换算再独立修改轮毂力。")
         if key in changes:
             raise ValueError("同一参数出现多次，请保留一个明确值。")
         changes[key] = value
@@ -146,7 +156,7 @@ def updates(text,combos=()):
 
 
 def edit(spec,text):
-    return replace(spec,**updates(text,spec.combos))
+    return replace(spec,**updates(text,spec.combos,geared=bool(spec.gears)))
 
 
 def status(o):
@@ -208,9 +218,15 @@ def explain_combo(spec,option,number):
     r = option.results[number-1]
     y,z,u,v,t = r.actions
     (ay,az),(by,bz) = r.reactions
-    return (f"Ø{num(option.diameter)} mm 的组合 {number} 同时加载。"
-            f"轮毂 1 的 (Fy, Fz) 为 ({num(spec.fy1)}, {num(spec.fz1)}) × {num(k.first)} = ({y:.7g}, {z:.7g}) N，"
-            f"轮毂 2 为 ({num(spec.fy2)}, {num(spec.fz2)}) × {num(k.second)} = ({u:.7g}, {v:.7g}) N。"
+    if spec.gears:
+        g=spec.gears
+        forces=(f"两个工作节圆直径为 {num(g.pitch1)} 和 {num(g.pitch2)} mm，工作压力角 {num(g.pressure_deg)}°。"
+                f"换算出的 (Fy, Fz) 分别为 ({y:.7g}, {z:.7g}) N 和 ({u:.7g}, {v:.7g}) N。"
+                "反向时切向力反向，径向分离力仍指向远离配对轮的一侧。")
+    else:
+        forces=(f"轮毂 1 的 (Fy, Fz) 为 ({num(spec.fy1)}, {num(spec.fz1)}) × {num(k.first)} ≈ ({y:.7g}, {z:.7g}) N，"
+                f"轮毂 2 为 ({num(spec.fy2)}, {num(spec.fz2)}) × {num(k.second)} ≈ ({u:.7g}, {v:.7g}) N。")
+    return (f"Ø{num(option.diameter)} mm 的组合 {number} 同时加载。{forces}"
             f"扭矩为 {spec.base_torque:.7g} × {num(k.torque)} ≈ {t/1000:.7g} N·m。"
             f"按力和力矩平衡，A、B 反力分别为 ({ay:.7g}, {az:.7g}) N、({by:.7g}, {bz:.7g}) N。"
             f"{r.critical.label}处名义等效应力最高，约 {sqrt(r.equivalent2):.7g} MPa。"
@@ -249,6 +265,13 @@ def query(plan,diameter,text):
             return (f"用轴上机械功率 {num(s.drive.power_kw)} kW 和转速 {num(s.drive.rpm)} r/min，"
                     f"按 30000P/(πn) 得到基础扭矩 {s.base_torque:.8g} N·m。各组合再乘对应扭矩系数。")
         return f"本轮直接输入基础扭矩 {s.base_torque:.8g} N·m。各组合再乘对应扭矩系数。"
+    if t in ("齿轮力怎么算的","齿轮载荷怎么算的","为什么反向结果不同"):
+        g=plan.spec.gears
+        if not g:
+            return "当前由表单直接输入轮毂力。请在侧栏启用直齿轮载荷换算并填写参数。"
+        return (f"按每组的传递扭矩和工作节圆半径求切向力，径向分离力为切向力幅值乘 tan({num(g.pressure_deg)}°)。"
+                f"配对轮中心分别位于 {g.side1}、{g.side2}。反向时只有切向力换向，"
+                "所以各支点反力和轮毂合位移可能改变。问「组合1怎么算的」可核对具体数值。")
     if t in ("平键够长吗","平键需要多长","平键怎么算的"):
         r = find(diameter).rotation
         if not r.key:

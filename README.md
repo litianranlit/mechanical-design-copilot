@@ -2,12 +2,23 @@
 
 [English guide](README.en.md) · [Windows 安装与排错](docs/windows.md) · [跟着原题读代码](docs/learn.md) · [本地 AI 解析](docs/local-model.md)
 
-运行 `.\run.cmd web` 后，可以选择两种设计任务。网页在本机计算，中文对话可修改参数和解释选型。模型可选，计算与筛选均由程序独立完成。
+用中文描述设计要求，核对单位和方向，再比较不同尺寸在各组载荷下的表现。可以旋转三维模型、查询淘汰原因、调整参数并导出核算单和 CAD 文件。网页在本机运行，模型可选，计算与筛选由程序独立完成。
+
+**初次运行**　使用 Windows x64 和 Python 3.12。[下载源码 ZIP](https://github.com/litianranlit/mechanical-design-copilot/archive/refs/heads/main.zip) 后解压，进入有 `run.cmd` 的文件夹，在 PowerShell 执行以下命令。第二条需要从包源安装依赖。无需模型或 API 密钥。
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements-win312.lock
+.\run.cmd web
+```
+
+打开终端显示的本机网址，点击「打开阶梯传动轴设计」→「载入直齿轮正反转示例」→「确认并校核传动轴」。试着追问「为什么反向结果不同」。也可跳过安装，直接查看[图文算例](docs/shaft.md)或下载[完整核算单](docs/gears30.html)在浏览器中离线打开。
 
 | 设计任务 | 操作 | 可以核对的结果 |
 | --- | --- | --- |
 | [阶梯传动轴](docs/shaft.md) | 打开阶梯传动轴设计 → 确认并校核传动轴 | 9 个轴径共 27 次校核，质量优先选 Ø28 mm。按 0.1 mm 细化后选 Ø26.6 mm |
 | [轴与平键](docs/drive32.html) | 载入功率与平键示例 → 确认 | 按轴上功率和转速换算扭矩，再检查剪切、挤压。示例要求使初始首选变为 Ø32 mm |
+| [直齿轮中间轴](docs/gears30.html) | 载入直齿轮正反转示例 → 确认 | 反转时分离力方向不变。正、反两个 1.6 倍载荷下，Ø30 mm 的最大轮毂合位移约为 0.117 和 0.061 mm |
 | [悬臂梁载荷组合](docs/load-cases.md) | 材料与截面联合选型 → 载入同时加载示例 → 确认 | 两个组合同时加入约束后，231 项中的入围数从 45 降至 17 |
 
 [查看传动轴界面](docs/shaft.png) · [下载轴 STEP](docs/shaft28.step) · [核算单](docs/shaft28.html) · [组合全表](docs/shaft28.csv) · [查看同时加载选型](docs/combined231.html)

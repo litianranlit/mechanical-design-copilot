@@ -86,12 +86,10 @@ def solve(spec,D,number):
 
     def plane(f1,f2):
         loads=[0]*12
-        loads[4]=q(case.first)*q(f1)
-        loads[6]=q(case.second)*q(f2)
+        loads[4]=f1
+        loads[6]=f2
         return _constrained(bend,loads,{0,10})
 
-    uy,ry,my=plane(spec.fy1,spec.fy2)
-    uz,rz,mz=plane(spec.fz1,spec.fz2)
     if spec.drive:
         power=q(spec.drive.power_kw)*1000
         speed=q(spec.drive.rpm)/60
@@ -99,6 +97,21 @@ def solve(spec,D,number):
     else:
         base=q(spec.torque_nm)
     T=q(case.torque)*base
+    if spec.gears:
+        # 在每个节圆的接触点独立列绕轴力矩和径向平衡方程，长度单位 m。
+        def gear_force(moment,diameter,side):
+            radius=q(diameter)/2000
+            ft=moment/radius
+            fr=abs(ft)*spec.gears.slope
+            return {"+Y":(-fr,ft),"-Y":(fr,-ft),"+Z":(-ft,-fr),"-Z":(ft,fr)}[side]
+        g=spec.gears
+        y1,z1=gear_force(T,g.pitch1,g.side1)
+        y2,z2=gear_force(-T,g.pitch2,g.side2)
+    else:
+        y1,z1=(q(case.first)*q(x) for x in (spec.fy1,spec.fz1))
+        y2,z2=(q(case.second)*q(x) for x in (spec.fy2,spec.fz2))
+    uy,ry,my=plane(y1,y2)
+    uz,rz,mz=plane(z1,z2)
     # 角位移零点只用于消除自由刚体转动，不可产生净约束扭矩。
     phi,torque_reaction,torques=_constrained(twist,[0,0,T,-T,0,0],{0})
     if any(torque_reaction):

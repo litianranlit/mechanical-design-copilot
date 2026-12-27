@@ -213,7 +213,7 @@ def exercise(ws, folder, url):
         until(lambda: js(f"({element}).getAnimations({{subtree:true}}).every(a=>a.playState!=='running')"))
         box = js(f"({element}).getBoundingClientRect().toJSON()")
         clip = {key: box[key] for key in ("x", "y", "width", "height")}
-        data = call("Page.captureScreenshot", clip=dict(clip, scale=1 if name in ("advisor", "planner", "portfolio", "cases", "shaft","combined","drive") else 1.5))["data"]
+        data = call("Page.captureScreenshot", clip=dict(clip, scale=1 if name in ("advisor", "planner", "portfolio", "cases", "shaft","combined","drive","gears") else 1.5))["data"]
         Path(f"docs/{name}.png").write_bytes(base64.b64decode(data))
 
     def replace_text(element, text, *, submit=True):
@@ -346,10 +346,13 @@ def exercise(ws, folder, url):
     try:
         navigate(url)
         wait_for("解析到表单")
-        if "--shaft" in sys.argv or "--drive" in sys.argv:
-            from shaft import design,Spec,drive_example
+        if any(m in sys.argv for m in ("--shaft","--drive","--gears")):
+            from shaft import design,Spec,drive_example,gear_example
             from shaft_geometry import key_step
-            drive = "--drive" in sys.argv
+            gears = "--gears" in sys.argv
+            drive = "--drive" in sys.argv or gears
+            if gears:
+                call("Emulation.setDeviceMetricsOverride",width=1500,height=3450,deviceScaleFactor=1,mobile=False)
             from shaft_geometry import step as shaft_step,stl as shaft_stl,dxf as shaft_dxf
             from shaft_report import csv_bytes as shaft_csv
             link = js("""[...document.links].find(a=>a.textContent.includes('打开阶梯传动轴设计'))?.href""")
@@ -361,7 +364,10 @@ def exercise(ws, folder, url):
                     click("document.querySelector('.st-key-ax_ai label')")
                     until(lambda: js("!document.querySelector('.st-key-ax_ai input').checked"))
             offline()
-            if drive:
+            if gears:
+                button("载入直齿轮正反转示例")
+                wait_for("已载入直齿轮正反转示例")
+            elif drive:
                 button("载入功率与平键示例")
                 wait_for("已载入功率与平键示例")
             button("确认并校核传动轴")
@@ -371,11 +377,13 @@ def exercise(ws, folder, url):
             if "--local-llm" in sys.argv:
                 wait_for("Qwen3-4B 组织解读")
             until(lambda: js("!!document.querySelector('.st-key-ax_model canvas')"))
-            capture_panel("drive" if drive else "shaft","document.querySelector('.st-key-ax_results')")
-            send_turn("组合2怎么算的","(-202, 1095) N",readonly=True,shaft=True)
-            send_turn("哪项最接近上限","96.8882%" if drive else "80.8738%",readonly=True,shaft=True)
+            capture_panel("gears" if gears else "drive" if drive else "shaft","document.querySelector('.st-key-ax_results')")
+            if gears:
+                send_turn("为什么反向结果不同","只有切向力换向",readonly=True,shaft=True)
+            send_turn("组合2怎么算的","(-1736.236, -631.9381) N" if gears else "(-202, 1095) N",readonly=True,shaft=True)
+            send_turn("哪项最接近上限","91.8643%" if gears else "96.8882%" if drive else "80.8738%",readonly=True,shaft=True)
             p,i,j = download("下载轴核算单","shaft.html",keep=True)
-            assert p==design(drive_example() if drive else Spec()) and (i,j)==(0,1)
+            assert p==design(gear_example() if gears else drive_example() if drive else Spec()) and (i,j)==(0,1)
             D = p.best.diameter
             assert download("下载组合 CSV","shaft.csv").encode()==shaft_csv(p)
             assert download("轴截面 DXF","shaft.dxf").encode()==shaft_dxf(p.spec,D)
@@ -414,12 +422,12 @@ def exercise(ws, folder, url):
             until(lambda: js("document.documentElement.scrollWidth<=innerWidth"))
             data = base64.b64encode((folder/"shaft.html").read_bytes()).decode()
             navigate("data:text/html;charset=utf-8;base64,"+data)
-            until(lambda: js(f"document.querySelectorAll('table').length==={6 if drive else 5}"))
+            until(lambda: js(f"document.querySelectorAll('table').length==={7 if gears else 6 if drive else 5}"))
             assert js("document.documentElement.scrollWidth<=innerWidth")
             call("Emulation.setEmulatedMedia",media="print")
             pdf = base64.b64decode(call("Page.printToPDF",preferCSSPageSize=True,displayHeaderFooter=False)["data"])
             assert pdf.startswith(b"%PDF-")
-            print("功率平键六项下载、重载、改参、窄屏和打印通过。" if drive else "阶梯轴五项下载、重载、改参、窄屏和打印通过。",flush=True)
+            print("直齿轮正反转、六项下载、恢复与打印通过。" if gears else "功率平键六项下载、重载、改参、窄屏和打印通过。" if drive else "阶梯轴五项下载、重载、改参、窄屏和打印通过。",flush=True)
             return
         if "--plan-print" in sys.argv:
             from demo import case_example,combined_example
