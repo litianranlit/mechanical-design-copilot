@@ -18,6 +18,8 @@ The cantilever selector also supports explicit simultaneous downward loads. Ente
 
 Download the [complete shaft example](docs/gear-kit.zip) to inspect the STEP and STL blank, DXF profile, separate key, report, CSV files and [gear force diagram](docs/gear-forward.svg). The shaft page can reload the original ZIP after regenerating its contents. Open `shaft.html` for the report alone. The check verifies reproducibility under the stated assumptions. It does not certify the design.
 
+To preview the same design with Python 3.12 and only its standard library, run `python -X utf8 -S launcher.py shaft --example gears`. Check the assumptions and repeat with `--confirm --fine` for the ranking and the 0.1 mm grid result. Append `--zip example.zip` to save a new archive. Messages and natural-language commands use Chinese.
+
 Which of three rectangular sections gives the lightest beam within a deflection limit? This Windows teaching project turns a supported Chinese description into seven editable inputs. Review the load case and units, compare the sections, then select a row to inspect its 3D geometry, displacement and report. The interface and generated explanations are in Chinese.
 
 ![A selected section with the deformed centreline overlaid on the cantilever](docs/overlay.png)
@@ -107,13 +109,13 @@ Inspect the [sample ZIP](docs/beam40.zip) without installing UI packages.
 .\.venv\Scripts\python.exe -X utf8 -S report_check.py docs/beam40.zip --details
 ```
 
-Expect a 30 mm recommendation, a 40 mm view, and a signed tip displacement of −0.16875 mm. An independent calculation in SI units uses Simpson integration and virtual work to check the candidates and all 101 displacement samples. The STEP checker reconstructs this exporter’s solid and checks its volume. External CAD import remains unverified.
+Expect a 30 mm recommendation, a 40 mm view, and a signed tip displacement of −0.16875 mm. An independent calculation in SI units uses Simpson integration and virtual work to check the candidates and all 101 displacement samples. The STEP checker reconstructs the exported solid and checks its volume. Gmsh 4.13.1 also imported both beam STEP samples through OpenCASCADE and generated volume meshes. See the [verification notes](docs/validation.md).
 
 For a local transfer, run `.\.venv\Scripts\python.exe -X utf8 -S source_pack.py`. Extract the resulting `copilot-source.zip` into an empty folder and create a new virtual environment there. The archive includes source, tests, guides and demo assets. Bring your own Python installation and compatible dependency wheels. The web form accepts result ZIPs such as `beam40.zip` and replayable HTML decision sheets.
 
 ## Scope and evidence
 
-On 27 December 2026 a clean source copy passed 1,338 pytest cases using the existing Windows x64 environment and CPython 3.12.16. The Chinese walkthrough includes 39 executable examples. A fixed-seed audit checked 6,000 input sets, including 3,221 accepted cases and 2,779 expected range rejections. Local headless Chrome covered interaction, file downloads and print layout.
+On 28 December 2026 the [shaft bundle snapshot](https://github.com/litianranlit/mechanical-design-copilot/commit/31a9c069b5f0dad1fabc931198d1971a1887f212) passed 1,871 pytest cases in a fresh Windows x64 environment with CPython 3.12 and 40 pinned dependencies installed from local wheels. Fixed-seed audits covered 6,000 numeric cases and 2,400 multi-candidate examples. Headless Chrome covered interaction, file downloads, reloading and print layout.
 
 - The default parser uses local rules. For the [sample request](docs/model-prompt.txt), open 离线标注 and choose 用近邻建议解析, or add `--suggest` to `demo --review` with the sample text. A local nearest-neighbor classifier compares adjacent character pairs against 33 examples. Check each suggestion before confirming. The 256 synthetic combinations test close paraphrases only.
 - Run `.\.venv\Scripts\python.exe -X utf8 -S local_tags.py` for an internal coverage check. When all examples with the same normalized character pairs were withheld together, the classifier labeled only 4 of 24 valid phrases correctly, abstained on 20 and rejected all 9 out-of-scope phrases. These examples informed development.

@@ -48,6 +48,11 @@ def fresh_environment(folder, wheels):
     run("空环境逐项梁单元复核", 20, "-S", "shaft_elements.py", "docs/drive32.html")
     run("直齿轮正反转逐项梁单元复核", 20, "-S", "shaft_elements.py", "docs/gears30.html")
     run("空环境整包核对传动轴与齿轮数据", 20, "-S", "shaft_bundle.py", "docs/gear-kit.zip")
+    run("空环境传动轴预览",15,"-S","launcher.py","shaft","--example","gears")
+    run("空环境齿轮换向、追问和整包导出",20,"-S","launcher.py","shaft","--example","gears",
+        "--confirm","--case","3","--view","30","--ask","组合3怎么算的","--fine","--zip","直齿轮核对.zip")
+    run("空环境从上一轮恢复并改参",20,"-S","launcher.py","shaft","--previous","直齿轮核对.zip",
+        "--edit","组合2改为1.2倍","--confirm","--ask","哪项最接近上限")
     run("空环境复算同时加载选型单", 20, "-S", "portfolio_report.py", "docs/combined231.html")
     run("空环境核对联合选型与几何文件", 30, "-S", "portfolio_audit.py", "--full", "--cases", "30")
     if wheels:

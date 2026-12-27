@@ -113,6 +113,19 @@
 
 复核只验证同一组假设下两种求解路径能否给出一致的数值。网页检查当前查看项，命令行可复核核算单中的每项直径与每个组合。该检查与 Gmsh 的 STEP 实体回读相互独立。
 
+## 用命令行修改方案
+
+在项目根目录用 Python 3.12 执行。以下命令只依赖标准库。已有项目虚拟环境时，可将 `py -3.12 -X utf8 -S launcher.py shaft` 换为 `.\run.cmd shaft`。三种教学输入分别是 `shaft`、`drive` 和 `gears`。先预览，确认后才会选型和写文件。
+
+```powershell
+py -3.12 -X utf8 -S launcher.py shaft --example gears
+py -3.12 -X utf8 -S launcher.py shaft --example gears --confirm --view 30 --case 3 --ask "组合3怎么算的" --fine --zip "反转示例.zip"
+py -3.12 -X utf8 -S launcher.py shaft --previous "反转示例.zip" --edit "组合2改为1.2倍"
+py -3.12 -X utf8 -S launcher.py shaft --previous "反转示例.zip" --edit "组合2改为1.2倍" --confirm --ask "哪项最接近上限"
+```
+
+`--previous` 可接原始 HTML 或 ZIP。未修改参数时沿用载入的查看项。可重复 `--edit`，程序按顺序应用，改参后重新排序，默认查看首项与它的强度控制组合。`--view` 指定候选轴身直径（mm），`--case` 从 1 编号。`--fine` 只显示细化建议，不会改变导出直径。`--zip` 只写入新文件，遇到同名文件会停止。相对路径从项目目录算起。
+
 ## 本机验证
 
 ```powershell
