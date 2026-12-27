@@ -1,7 +1,7 @@
 """用等价输入和全网格枚举复核两类设计。单次通过模式与整数种子复现。"""
 from collections import Counter
 from dataclasses import replace
-from math import atan2, degrees, isclose
+from math import atan2, degrees, isclose, sqrt
 from random import Random
 
 from advisor import exact
@@ -186,6 +186,56 @@ def gears(seed):
     return Counter(rows=rows,element_values=checks,eligible=len(p.feasible))
 
 
+def fine_gears(seed):
+    """从中间档响应生成临界限制，比较正反转下 40 档逐一校核与快速筛选。"""
+    r = Random(seed)
+    base = sample(seed + (seed // 16) % 13)
+    torque = None if base.drive else r.choice((-1, 1)) * r.randint(2, 155)
+    pair = SpurGears(r.randint(80, 250), r.randint(80, 250), r.choice((14.5, 20, 25, 30, 45)),
+                     MATE_SIDES[seed % 4], MATE_SIDES[seed // 4 % 4])
+    factors = (1, r.randint(11, 23) / 10, -r.randint(11, 23) / 10)
+    s = replace(base, gears=pair, fy1=None, fy2=None, fz1=None, fz2=None, torque_nm=torque,
+                combos=tuple(Factors(0, 0, t) for t in factors), goal=GOALS[seed // 16 % len(GOALS)])
+    center = sorted(s.diameters)[len(s.diameters) // 2]
+    ref = next(o for o in design(s).options if o.diameter == center)
+
+    def near(value):
+        return float(value) * r.choice((.97, .9999999, 1.0000001, 1.08))
+
+    mass = near(ref.mass) if r.randrange(3) else None
+    bearing = near(sqrt(max(c.reaction2 for c in ref.results))) if r.randrange(4) == 0 else None
+    lo = max(s.journal * 10 + 1, int(center * 10) - 19)
+    sizes = tuple((lo + j) / 10 for j in range(40))
+    # 输入端点故意偏离网格，覆盖向内取整的情况。
+    s = replace(s, diameters=(sizes[0] - .02, sizes[-1] + .02),
+                displacement=near(sqrt(ref.motion.move2)), twist_deg=near(abs(ref.rotation.twist)),
+                yield_mpa=near(sqrt(ref.strength.equivalent2) * s.required),
+                mass_cap=mass, bearing_cap=bearing)
+    dense = design(replace(s, diameters=sizes))
+    fast = refine(s)
+    require(fast.total == len(sizes) and fast.count == len(dense.feasible), "齿轮轴入围数量")
+    require(fast.preferred == dense.best, "齿轮轴首选")
+    valid = sorted(o.diameter for o in dense.feasible)
+    if valid:
+        require((fast.first.diameter, fast.last.diameter) == (valid[0], valid[-1]), "齿轮轴可行区间")
+        require(valid == [d for d in sizes if valid[0] <= d <= valid[-1]], "齿轮轴可行区间不连续")
+    else:
+        require(fast.first is None and fast.last is None, "齿轮轴无解区间")
+
+    stats = Counter(rows=len(sizes) * len(factors), feasible=int(bool(valid)), probes=fast.probes)
+    stats[s.goal] += 1
+    item = dense.options[seed % len(sizes)]
+    stats["element_values"] += len(verify_rows(dense.spec, item, item.results[seed % len(factors)]))
+    if seed % 20 == 0:
+        from design_examples import STAMP
+        from shaft_bundle import build, verify_zip
+        idx = next(j for j, option in enumerate(dense.options) if option.diameter == center)
+        _, raw = build(dense, idx, 2, STAMP)
+        require(verify_zip(raw) == (dense, idx, 2), "齿轮轴反转整包回读")
+        stats["archives"] += 1
+    return stats
+
+
 def bundle(seed):
     """带与不带键、齿轮的原始 ZIP 回放。重新构造全部组合并验证当前直径。"""
     from datetime import datetime,timezone,timedelta
@@ -204,7 +254,7 @@ def bundle(seed):
     return Counter(rows=len(s.combos)*len(p.options),files=len(files),element_values=10*len(s.combos))
 
 
-MODES={f.__name__:f for f in (capacity,symmetry,superposition,fine_shaft,dialogue,fine_beam,gears,bundle)}
+MODES={f.__name__:f for f in (capacity,symmetry,superposition,fine_shaft,dialogue,fine_beam,gears,bundle,fine_gears)}
 
 
 def run(mode,seed,cases):

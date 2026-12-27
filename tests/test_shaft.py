@@ -7,7 +7,7 @@ import re
 import pytest
 
 from shaft import Spec,Factors,Drive,ParallelKey,drive_example,design,compliance,LIMITS,GOALS,STIFF,STRONG,limits
-from shaft import gear_example,SpurGears
+from shaft import gear_example,SpurGears,LIGHT
 from shaft_audit import check,check_refinement,sample
 from shaft_diagram import curves
 from shaft_elements import verify_rows,solve
@@ -28,6 +28,19 @@ def test_equivalent_designs_and_dense_reference(mode):
 def test_directions_gear_torque_balance_and_files(seed):
     from design_invariants import gears
     assert gears(94260000+seed)["element_values"]>=20
+
+
+@pytest.mark.parametrize("offset, goal, feasible", [
+    (0, STRONG, False), (7, STRONG, True),
+    (16, LIGHT, False), (18, LIGHT, True),
+    (32, STIFF, False), (34, STIFF, True),
+])
+def test_gear_refinement_at_limiting_values(offset, goal, feasible):
+    from design_invariants import fine_gears
+    stats = fine_gears(125000000 + offset)
+    assert stats[goal] == 1 and stats["feasible"] == int(feasible)
+    assert stats["element_values"] == 10 and stats["rows"] == 40 * 3
+    assert stats["archives"] == int(offset == 0)
 
 
 def test_reversing_gear_flips_only_tangential_forces():

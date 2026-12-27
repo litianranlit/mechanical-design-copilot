@@ -146,6 +146,15 @@ FIELDS = {
     HEIGHTS: r"高(?!于)(?:度)?|(?<![a-z])h",
 }
 FIELD = re.compile("|".join(f"(?P<{key}>{pattern})" for key, pattern in FIELDS.items()))
+# 只认完整分句。“沿轴向”可以说明量测方向，“载荷方向”可以说明截面尺寸。
+FREE_MEASURE = r"(?:(?:悬臂)?梁的?)?自由段沿着?(?:梁)?轴向(?:测得|量得|测量为)"
+SECTION_MEASURE = re.compile(
+    r"(?:(?:悬臂)?梁的?)?(?:横)?截面(?:顺着|沿着?)(?:载荷|荷载|集中力)的?方向"
+    r"(?:的?尺寸)?(?:为|是|取|量得|测得|=|:)"
+)
+AXIAL_DISTANCE = re.compile(
+    rf"(?:^|(?<=[,。;!?])){FREE_MEASURE}(?={NUMBER}(?:{'|'.join(DISTANCE)})(?:[,。;!?]|$))", re.I
+)
 # 只消去含义明确的排除语。保留分隔符，避免两侧文字连成新的工况。
 OMITTED = r"(?:梁的?)?(?:自重|均布(?:载荷|荷载)|分布力|扭矩|力矩|其他载荷|剪力|剪切变形)"
 EXCLUSIONS = re.compile(
@@ -298,6 +307,7 @@ OUTSIDE_MODEL = {reason: re.compile(pattern, re.I) for reason, pattern in _PATTE
 
 def incompatible(text):
     compact = EXCLUSIONS.sub(",", re.sub(r"\s+", "", text))
+    compact = AXIAL_DISTANCE.sub("自由段量得", compact)
     # 仅消去完整的均匀性说明，保留同句其他分句中的力方向。
     compact = re.sub(
         r"(?:^|(?<=[,。;!?]))(?:材料|密度|弹性模量|截面|宽度|高度)沿梁长方向(?:保持)?(?:不变|均匀|一致)(?=[,。;!?]|$)",
@@ -482,7 +492,16 @@ def _collect(text, draft, model=None, suggest=False):
         if gap.endswith(("-", "+")):
             draft.blocked = "正负号与数字之间请勿留空，请核对输入。"
         continuation = False
-        if fields:
+        clause = re.split(r"[,。;!?]", field_gap)[-1]
+        if re.fullmatch(FREE_MEASURE, clause) and unit in DISTANCE:
+            key = LENGTH
+        elif SECTION_MEASURE.search(clause):
+            if not SECTION_MEASURE.fullmatch(clause):
+                raise ValueError("请单独写明梁截面沿载荷方向的尺寸，不能使用其他零件的尺寸。")
+            if unit and unit not in DISTANCE:
+                raise ValueError("沿载荷方向的截面尺寸应使用长度单位，请另写集中力。")
+            key = HEIGHTS
+        elif fields:
             key = fields[-1].lastgroup
         elif groups and equivalent:
             key = groups[-1][0]

@@ -93,6 +93,17 @@ def mock_model(tags):
     return lambda request: json.dumps(response(request, tags))
 
 
+@pytest.mark.parametrize("raw, expected", [
+    ("自由段沿轴向量得1.2 cm", LENGTH),
+    ("截面顺着载荷方向为1.2 cm", HEIGHTS),
+])
+def test_direction_measurements_require_model_agreement(raw, expected):
+    assert parse_requirement(raw, model=mock_model([expected])).values == parse_requirement(raw).values
+    for tag in (WIDTH, FORCE, None):
+        draft = parse_requirement(raw, model=mock_model([tag]))
+        assert draft.blocked and not draft.values
+
+
 def test_request_matches_adapter_and_does_not_include_history():
     model = Mock(side_effect=mock_model(TAGS))
     draft = parse_requirement(ALTERNATE, REFERENCE, model=model)

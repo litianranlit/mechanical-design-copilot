@@ -95,8 +95,8 @@ def test_field_coverage_and_abstention(key):
             assert draft.values == {key: (12,) if key == "heights_mm" else 12}, phrase
             hits += 1
         counts.append(hits)
-    minimum = {"length_mm": (1, 3), "width_mm": (1, 4),
-               "heights_mm": (0, 1), "max_deflection_mm": (3, 5)}
+    minimum = {"length_mm": (2, 4), "width_mm": (1, 4),
+               "heights_mm": (1, 2), "max_deflection_mm": (3, 5)}
     assert all(n >= threshold for n, threshold in zip(counts, minimum[key]))
 
 
@@ -112,3 +112,38 @@ def test_full_measurement_phrases_with_different_units():
 def test_distance_does_not_change_the_word_between_into_spacing():
     raw = PROMPT.replace("竖直高度可以选", "截面上下两侧之间距离为") + "不采用分布力，仅考虑该集中力。"
     assert parse_requirement(raw, suggest=True).complete() == parse_requirement(PROMPT).complete()
+
+
+@pytest.mark.parametrize("length, height", [
+    ("自由段沿轴向量得", "截面顺着载荷方向为"),
+    ("梁的自由段沿着梁轴向测得", "横截面沿荷载方向的尺寸取"),
+    ("悬臂梁自由段沿轴向测量为", "梁的截面沿着集中力的方向量得"),
+])
+def test_measurement_directions_are_not_force_directions(length, height):
+    raw = PROMPT.replace("伸出", length).replace("竖直高度可以选", height)
+    for suggest in (False, True):
+        draft = parse_requirement(raw, suggest=suggest)
+        assert draft.complete() == parse_requirement(PROMPT).complete()
+        assert draft.sources["heights_mm"] == "20、30 或 40 mm"
+    updates = parse_supplement(f"{length}0.6 m，{height}2 cm", dict.fromkeys(LABELS, ""))
+    assert updates == {"length_mm": (600, "0.6 m"), "heights_mm": ((20,), "2 cm")}
+
+
+@pytest.mark.parametrize("tail", [
+    "自由段沿轴向量得50N", "自由段沿轴向量得60cm，另受轴向力。",
+    "自由段沿轴向量得60cm并承受轴向力", "夹具自由段沿轴向量得60cm",
+    "自由段沿轴向受力60N", "截面顺着载荷方向为50N",
+    "截面沿荷载方向的尺寸为2cm，荷载水平。",
+    "夹具截面顺着载荷方向为50N", "支架横截面沿着载荷方向的尺寸取20mm",
+])
+def test_measurements_do_not_exempt_force_or_other_part(tail):
+    assert parse_requirement(tail).blocked
+    with pytest.raises(ValueError):
+        parse_supplement(tail, dict.fromkeys(LABELS, ""))
+
+
+def test_section_measurement_does_not_confirm_loading():
+    draft = parse_requirement("截面顺着载荷方向为1.2 cm")
+    assert draft.values == {"heights_mm": (12,)}
+    assert any("载荷方向" in q for q in draft.questions)
+    assert any("受力位置" in q for q in draft.questions)

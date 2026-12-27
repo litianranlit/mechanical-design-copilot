@@ -38,8 +38,11 @@ py -3.12 -X utf8 -S launcher.py shaft --previous docs/gear-kit.zip --confirm --a
 .\run.cmd verify --clean --browser --mixed
 .\.venv\Scripts\python.exe -X utf8 -S design_invariants.py all --cases 2
 .\.venv\Scripts\python.exe -X utf8 -S design_invariants.py gears --seed 96432000 --cases 16
+.\.venv\Scripts\python.exe -X utf8 -S design_invariants.py fine_gears --seed 125000000 --cases 48
 .\.venv\Scripts\python.exe -X utf8 -S design_invariants.py bundle --seed 111200000 --cases 4
 ```
+
+`fine_gears` 从一个已知轴径的响应出发，将若干约束调到临界值附近。每个样本都有 3 组载荷和 40 个待查轴径。程序逐一计算 120 行，再核对快速筛选给出的首选、入围档数和可行区间。上面的 48 组覆盖 3 种目标和 16 种配对轮方向组合。输出中的 `feasible` 是至少有一档入围的样本数，`rows` 是逐档计算的载荷组合总行数。
 
 如需追查差异，使用报出的模式与种子，设 `--cases 1` 单独运行。每次只变一个输入有助于定位原因。随机检查以合成数据覆盖边界、无解和反向载荷，不能推断现实零件的失效率。
 
@@ -47,6 +50,7 @@ py -3.12 -X utf8 -S launcher.py shaft --previous docs/gear-kit.zip --confirm --a
 
 以下为同一台 Windows x64 电脑上的本机记录。环境版本见[锁定清单](../requirements-win312.lock)。不同批次使用不同快照，数量分开列出。
 
+- 2026-12-28，匿名下载[公开版 9a86072](https://github.com/litianranlit/mechanical-design-copilot/commit/9a86072981f9fd53beeb713dc91de3e74dc1c51f)的 GitHub 源码归档，核对 154 个文件和内层齿轮设计包。重新安装后 1,886 项 pytest、6,000 组数值检查、2,400 组中文回放、浏览器和打印检查通过。同一提交另做 24,576 组齿轮轴临界值检查，共 2,949,120 行，6,654 组有解。可用上面的 `fine_gears` 命令将样本数改成 24576 复跑。
 - 2026-12-28，[整包版 31a9c06](https://github.com/litianranlit/mechanical-design-copilot/commit/31a9c069b5f0dad1fabc931198d1971a1887f212)的 150 个文件从源码 ZIP 解压，在空环境中从本地安装 40 个 PyPI wheel。1,871 项 pytest、6,000 组数值检查、2,400 组中文算例回放、Chrome 下载与恢复、窄屏和打印检查通过。GitHub 归档另做了无第三方依赖的复算。
 - 直齿轮检查用种子 96432000 起的 20,480 组输入，共 246,129 行。另用种子 111200000 起的 32,768 组设计回放整包，覆盖 262,144 个文件。
 - 使用 Gmsh 4.13.1 的 OpenCASCADE 接口检查 350 个轴 STEP，核对闭合性、体积、表面积、形心与包围盒。另从[齿轮整包](gear-kit.zip)读回 Ø30 mm 轴和平键，两者均可生成体网格。早期 [30 mm 梁](beam30.step)与 [40 mm 梁](beam40.step)也通过实体、尺寸和体网格回读，体积为 360,000 和 480,000 mm³。其他 CAD 软件、制造公差与装配需另验。
