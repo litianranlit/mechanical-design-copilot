@@ -1,6 +1,7 @@
 """双轴承阶梯传动轴工作页。表单和对话共用 Spec，编辑后重新确认。"""
 from base64 import b64encode
 from dataclasses import replace
+from datetime import datetime,timezone
 from decimal import Decimal
 from math import sqrt,hypot
 
@@ -17,9 +18,10 @@ from shaft_request import edit,updates,query,explain,number,numbers,status,summa
 from shaft_refine import refine
 from shaft_elements import matching, compare
 from shaft_report import (HEADINGS,CASE_HEAD,REACTION_HEAD,STATION_HEAD,KEY_HEAD,key_rows,
-                          option_rows,results,stations,reactions,html_bytes,csv_bytes,verify)
-from shaft_diagram import layout,curves
-from shaft_geometry import mesh,step,stl,dxf,key_step
+                          option_rows,results,stations,reactions,verify)
+from shaft_diagram import layout,curves,gear_forces
+from shaft_geometry import mesh
+from shaft_bundle import MAX_SIZE,build,verify_zip
 
 SIZES = {"span":"轴承跨距 L（mm）","journal":"轴颈直径 d（mm）","seat":"单侧轴颈长（mm）",
          "x1":"轮毂 1 位置（mm）","x2":"轮毂 2 位置（mm）","hub_width":"轮毂宽（mm）"}
@@ -186,16 +188,18 @@ def restore():
     if not raw:
         return
     try:
-        if raw.size>1024**2:
-            raise ValueError("核算单须小于或等于 1 MiB。")
-        p,i,j = verify(raw.getvalue())
+        zipped=raw.name.lower().endswith(".zip")
+        if raw.size>(MAX_SIZE if zipped else 1024**2):
+            raise ValueError("核算单最多 1 MiB，传动轴 ZIP 最多 2 MiB。")
+        p,i,j = (verify_zip if zipped else verify)(raw.getvalue())
     except ValueError as exc:
         state.ax_error = str(exc)
         return
     state.ax_blank = False
     populate(p.spec)
     state.ax_restore = (i,j)
-    state.ax_feedback = "传动轴核算单复算一致。请核对后重新确认，恢复原查看直径和组合。"
+    label="传动轴整包" if zipped else "传动轴核算单"
+    state.ax_feedback = label+"复算一致。请核对后重新确认，恢复原查看直径和组合。"
 
 
 def undo():
@@ -289,8 +293,8 @@ def sidebar():
             _input(MATERIAL)
         with st.expander("筛选限制",expanded=True):
             _input(LIMITS)
-        st.file_uploader("恢复传动轴核算单",type=("html",),key="ax_import",on_change=restore,
-                         help="只解析输入并重建核算单，整份内容一致后再回填。")
+        st.file_uploader("恢复传动轴核算单或 ZIP",type=("html","zip"),key="ax_import",on_change=restore,
+                         help="原始 HTML 最多 1 MiB，原始传动轴 ZIP 最多 2 MiB。复算一致后回填。")
         available = local_llm.installed()
         st.toggle("本机 Qwen 组织解读",key="ax_ai",value=available,disabled=not available,
                   help="模型只选择已复算的证据。修改模型开关后请重新计算。")
@@ -371,7 +375,7 @@ def _fine(s):
         st.caption("本次搜索只检查 0.1 mm 的整数倍，装配与制造需另核。加入并重新计算后才会更新排名和文件。")
 
 
-def _results(p,answer):
+def _results(p,answer,created):
     s = p.spec
     with st.container(key="ax_results"):
         st.divider()
@@ -415,6 +419,8 @@ def _results(p,answer):
         _table(STATION_HEAD,stations(case))
         if s.gears:
             st.markdown("**齿轮载荷换算 · 当前组合**")
+            encoded=b64encode(gear_forces(s,case).encode("utf-8")).decode("ascii")
+            st.html(f'<img alt="两个齿轮的切向力和径向分离力方向" style="width:100%" src="data:image/svg+xml;base64,{encoded}">')
             _table(GEAR_HEAD,gear_rows(s.gears,case))
             st.caption("切向力按绕 +X 为正。扭矩反向时切向力反向，径向分离力仍背向配对轮。")
         cross = compare(s,o,case)
@@ -446,14 +452,23 @@ def _results(p,answer):
             st.plotly_chart(_charts(s,o,case),key="ax_curves",config={"displaylogo":False})
             st.caption("虚线为两个轮毂中心平面。合位移的两个实心标记参与筛选，其余点为画图采样，未限制全轴最大位移。")
         st.caption(NOTE)
+        try:
+            files,bundle=build(p,which,group,created)
+        except (ValueError,ArithmeticError) as exc:
+            st.error(f"本轮文件复核异常，已暂停导出。{exc}")
+            return
+        st.download_button("打包下载传动轴 ZIP",bundle,"shaft-design.zip","application/zip",
+                           on_click="ignore",type="primary")
+        st.caption(f"整包共 {len(files)} 个文件，包含当前直径全部组合的梁单元复核表。可用原 ZIP 恢复。")
         with st.container(horizontal=True):
-            st.download_button("下载轴核算单",html_bytes(p,which,group),"shaft.html","text/html",on_click="ignore")
-            st.download_button("下载组合 CSV",csv_bytes(p),"shaft.csv","text/csv",on_click="ignore")
-            st.download_button("轴实体 STEP",step(s,o.diameter),"shaft.step","application/step",on_click="ignore")
-            st.download_button("轴截面 DXF",dxf(s,o.diameter),"shaft.dxf","application/dxf",on_click="ignore")
-            st.download_button("轴网格 STL",stl(s,o.diameter),"shaft.stl","model/stl",on_click="ignore")
-            if s.key:
-                st.download_button("单根平键 STEP",key_step(s.key),"key.step","application/step",on_click="ignore")
+            for name,label,mime in (("shaft.html","下载轴核算单","text/html"),
+                                    ("shaft.csv","下载组合 CSV","text/csv"),
+                                    ("shaft.step","轴实体 STEP","application/step"),
+                                    ("shaft.dxf","轴截面 DXF","application/dxf"),
+                                    ("shaft.stl","轴网格 STL","model/stl"),
+                                    ("key.step","单根平键 STEP","application/step")):
+                if name in files:
+                    st.download_button(label,files[name],name,mime,on_click="ignore")
         st.caption("模型与核算单跟随查看项，CSV 包括全部直径。DXF 为沿轴线剖开的完整外形。尺寸单位 mm。")
 
 
@@ -552,7 +567,7 @@ def page():
         with st.spinner("逐个直径复算各载荷组合…"):
             p = design(spec)
             answer = explain(p,state.get("ax_prompt",""),use_ai=state.ax_ai and local_llm.installed())
-        state.ax_packet = (p,answer)
+        state.ax_packet = (p,answer,datetime.now(timezone.utc))
         state.ax_index,state.ax_case = state.pop("ax_restore",(0,p.options[0].strength.number-1))
     if state.get("ax_packet"):
         _results(*state.ax_packet)

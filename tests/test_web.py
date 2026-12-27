@@ -61,7 +61,7 @@ def test_shaft_gears_restore_and_reversal(shaft_page):
     assert page.checkbox(key="ax_geared").value and page.selectbox(key="ax_side1").value=="+Z"
     assert page.text_area(key="ax_groups").value.splitlines()==["1","1.6","-1.6"]
     page.button(key="ax_confirm").click().run()
-    assert not page.exception and len(page.get("download_button"))==6
+    assert not page.exception and len(page.get("download_button"))==7
     p=page.session_state.ax_packet[0]
     assert p.spec==gear_example() and p.best.diameter==30
     page.chat_input(key="ax_message").set_value("为什么反向结果不同").run()
@@ -83,6 +83,26 @@ def test_shaft_gears_restore_and_reversal(shaft_page):
     assert page.error and "每行只写一个" in page.error[0].value
 
 
+def test_shaft_zip_restoration_and_corruption(shaft_page):
+    from shaft_bundle import build
+    from design_examples import STAMP
+    from shaft import design,gear_example
+    plan=design(gear_example())
+    files,payload=build(plan,7,2,STAMP)
+    page=shaft_page
+    page.file_uploader[0].upload("shaft.zip",payload,"application/zip").run()
+    assert not page.exception and not page.get("download_button")
+    assert "传动轴整包复算一致" in page.info[0].value
+    page.button(key="ax_confirm").click().run()
+    assert page.session_state.ax_packet[0]==plan
+    assert (page.session_state.ax_index,page.session_state.ax_case)==(7,2)
+    assert len(page.get("download_button"))==7 and "未入围" in page.warning[-1].value
+    changed=payload.replace(files["shaft.step"],b"x"*len(files["shaft.step"]))
+    page.file_uploader[0].upload("other.zip",changed,"application/zip").run()
+    assert not page.exception and not page.get("download_button")
+    assert "整包复算不一致" in page.warning[0].value
+
+
 def test_shaft_empty_gear_intake(shaft_page):
     page=shaft_page
     page.button(key="ax_blank_start").click().run()
@@ -95,7 +115,7 @@ def test_shaft_empty_gear_intake(shaft_page):
         assert not page.exception and not page.warning
     page.button(key="ax_confirm").click().run()
     assert page.session_state.ax_packet[0].spec.gears.pitch1==120
-    assert len(page.get("download_button"))==5
+    assert len(page.get("download_button"))==6
 
 
 def test_drive_and_key_switching(shaft_page):
@@ -103,7 +123,7 @@ def test_drive_and_key_switching(shaft_page):
     page.button(key="ax_power_demo").click().run()
     assert page.checkbox(key="ax_from_power").value and page.checkbox(key="ax_with_key").value
     page.button(key="ax_confirm").click().run()
-    assert not page.exception and len(page.get("download_button"))==6
+    assert not page.exception and len(page.get("download_button"))==7
     assert page.session_state.ax_packet[0].best.diameter==32
     page.chat_input(key="ax_message").set_value("平键需要多长").run()
     assert "23.253" in page.info[0].value
@@ -122,9 +142,9 @@ def test_shaft_form_dialogue_and_refinement(shaft_page):
     page=shaft_page
     assert not page.exception and not page.get("download_button")
     page.button(key="ax_confirm").click().run()
-    assert len(page.get("download_button"))==5
+    assert len(page.get("download_button"))==6
     page.chat_input(key="ax_message").set_value("比较24和28 mm").run()
-    assert "质量相差" in page.info[0].value and len(page.get("download_button"))==5
+    assert "质量相差" in page.info[0].value and len(page.get("download_button"))==6
     page.button(key="ax_refine").click().run()
     assert page.session_state.ax_fine.first.diameter==26.6
     page.button(key="ax_use_fine").click().run()

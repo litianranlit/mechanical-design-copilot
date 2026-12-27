@@ -186,7 +186,25 @@ def gears(seed):
     return Counter(rows=rows,element_values=checks,eligible=len(p.feasible))
 
 
-MODES={f.__name__:f for f in (capacity,symmetry,superposition,fine_shaft,dialogue,fine_beam,gears)}
+def bundle(seed):
+    """带与不带键、齿轮的原始 ZIP 回放。重新构造全部组合并验证当前直径。"""
+    from datetime import datetime,timezone,timedelta
+    import shaft_bundle
+    s=mixed_spec(seed)
+    if seed%4 in (0,1):
+        g=SpurGears(125,155,20,MATE_SIDES[seed//4%4],MATE_SIDES[seed//16%4])
+        s=replace(s,fy1=None,fy2=None,fz1=None,fz2=None,gears=g,
+                  combos=tuple(Factors(0,0,k) for k in (1,-1,1.5,-1.5)))
+    p=design(s)
+    i,j=seed%len(p.options),seed//4%len(s.combos)
+    files,raw=shaft_bundle.build(p,i,j,datetime(2026,1,1,tzinfo=timezone.utc)+timedelta(seconds=seed%86400))
+    require(shaft_bundle.verify_zip(raw)==(p,i,j),"重建整包")
+    require(len(files["beam-check.csv"].splitlines())==1+10*len(s.combos),"复核行数")
+    require(("gear-forces.svg" in files)==bool(s.gears) and ("key.step" in files)==bool(s.key),"可选零件")
+    return Counter(rows=len(s.combos)*len(p.options),files=len(files),element_values=10*len(s.combos))
+
+
+MODES={f.__name__:f for f in (capacity,symmetry,superposition,fine_shaft,dialogue,fine_beam,gears,bundle)}
 
 
 def run(mode,seed,cases):

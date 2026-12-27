@@ -314,6 +314,9 @@ def exercise(ws, folder, url):
         raw = path.read_bytes()
         if not keep:
             path.unlink()
+        if filename=="shaft-design.zip":
+            from shaft_bundle import verify_zip
+            return verify_zip(raw)
         if filename.endswith(".zip"):
             html, curve, step = unpack(raw)
             verify(html, curve=curve, step=step)
@@ -384,6 +387,11 @@ def exercise(ws, folder, url):
             send_turn("哪项最接近上限","91.8643%" if gears else "96.8882%" if drive else "80.8738%",readonly=True,shaft=True)
             p,i,j = download("下载轴核算单","shaft.html",keep=True)
             assert p==design(gear_example() if gears else drive_example() if drive else Spec()) and (i,j)==(0,1)
+            assert download("打包下载传动轴 ZIP","shaft-design.zip",keep=True)==(p,i,j)
+            from zipfile import ZipFile
+            with ZipFile(folder/"shaft-design.zip") as archive:
+                assert archive.read("shaft.html")==(folder/"shaft.html").read_bytes()
+                assert len(archive.read("beam-check.csv").splitlines())==1+10*len(p.spec.combos)
             D = p.best.diameter
             assert download("下载组合 CSV","shaft.csv").encode()==shaft_csv(p)
             assert download("轴截面 DXF","shaft.dxf").encode()==shaft_dxf(p.spec,D)
@@ -398,8 +406,9 @@ def exercise(ws, folder, url):
             until(lambda: js("!document.querySelector('.st-key-ax_results')"))
             root = call("DOM.getDocument")["root"]["nodeId"]
             node = call("DOM.querySelector",nodeId=root,selector=".st-key-ax_import input[type=file]")["nodeId"]
-            call("DOM.setFileInputFiles",nodeId=node,files=[str(folder/"shaft.html")])
-            wait_for("传动轴核算单复算一致")
+            source="shaft-design.zip" if drive else "shaft.html"
+            call("DOM.setFileInputFiles",nodeId=node,files=[str(folder/source)])
+            wait_for("传动轴整包复算一致" if drive else "传动轴核算单复算一致")
             assert no_downloads()
             button("确认并校核传动轴")
             until(lambda: "轴实体 STEP" in js("document.body.innerText"),timeout=40)
@@ -427,7 +436,7 @@ def exercise(ws, folder, url):
             call("Emulation.setEmulatedMedia",media="print")
             pdf = base64.b64decode(call("Page.printToPDF",preferCSSPageSize=True,displayHeaderFooter=False)["data"])
             assert pdf.startswith(b"%PDF-")
-            print("直齿轮正反转、六项下载、恢复与打印通过。" if gears else "功率平键六项下载、重载、改参、窄屏和打印通过。" if drive else "阶梯轴五项下载、重载、改参、窄屏和打印通过。",flush=True)
+            print("直齿轮正反转、七项下载、恢复与打印通过。" if gears else "功率平键七项下载、重载、改参、窄屏和打印通过。" if drive else "阶梯轴六项下载、重载、改参、窄屏和打印通过。",flush=True)
             return
         if "--plan-print" in sys.argv:
             from demo import case_example,combined_example

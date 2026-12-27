@@ -16,6 +16,8 @@ Run `.\run.cmd web` and open the shaft workspace from the top of the page. The [
 
 The cantilever selector also supports explicit simultaneous downward loads. Enter nonnegative factors for each base case and a separate deflection limit per combination. The [worked example](docs/combined231.html) keeps 17 of the 45 designs that passed the separate cases.
 
+Download the [complete shaft example](docs/gear-kit.zip) to inspect the STEP and STL blank, DXF profile, separate key, report, CSV files and [gear force diagram](docs/gear-forward.svg). The shaft page can reload the original ZIP after regenerating its contents. Open `shaft.html` for the report alone. The check verifies reproducibility under the stated assumptions. It does not certify the design.
+
 Which of three rectangular sections gives the lightest beam within a deflection limit? This Windows teaching project turns a supported Chinese description into seven editable inputs. Review the load case and units, compare the sections, then select a row to inspect its 3D geometry, displacement and report. The interface and generated explanations are in Chinese.
 
 ![A selected section with the deformed centreline overlaid on the cantilever](docs/overlay.png)

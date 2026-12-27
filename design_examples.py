@@ -9,6 +9,8 @@ import portfolio_report as beam_report
 from shaft import Spec,drive_example,gear_example,design
 from shaft_geometry import stl,step,dxf,key_step
 import shaft_report
+import shaft_bundle
+from shaft_diagram import gear_forces
 
 ROOT = Path(__file__).resolve().parent/"docs"
 STAMP = datetime(2026,12,27,14,35,tzinfo=timezone.utc)
@@ -21,6 +23,9 @@ def files():
     gears=design(gear_example())
     yield "gears30.html",shaft_report.html_bytes(gears,0,1)
     yield "gears30.csv",shaft_report.csv_bytes(gears)
+    yield "gear-kit.zip",shaft_bundle.build(gears,0,1,STAMP)[1]
+    yield "gear-forward.svg",gear_forces(gears.spec,gears.best.results[1]).encode("utf-8")
+    yield "gear-reverse.svg",gear_forces(gears.spec,gears.best.results[2]).encode("utf-8")
     for name,s in (("shaft28",Spec()),("drive32",drive_example())):
         p = design(s)
         D = p.best.diameter

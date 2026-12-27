@@ -23,6 +23,12 @@ py -3.12 -m venv .venv
 
 [查看传动轴界面](docs/shaft.png) · [下载轴 STEP](docs/shaft28.step) · [核算单](docs/shaft28.html) · [组合全表](docs/shaft28.csv) · [查看同时加载选型](docs/combined231.html)
 
+**一个可复算的例子**　[下载直齿轮设计包](docs/gear-kit.zip)。保留原始 ZIP，在侧栏「恢复传动轴核算单或 ZIP」中载入，再确认。程序会复算 9 个直径的 3 组载荷，并核对附带的 CAD、组合数据与当前直径的梁单元复核表。也可以单独打开包里的 `shaft.html`。
+
+![直齿轮中间轴在正向 1.6 倍扭矩下的两个齿轮受力，橙色为切向力，绿色为分离力](docs/gear-forward.svg)
+
+[比较反向载荷图](docs/gear-reverse.svg) · [按手算步骤复现](docs/shaft.md)
+
 示例只用于静力教学。平键为简化的平头键，轴文件是未开槽毛坯。未计应力集中、疲劳、动态响应、配合与制造误差。不可用于生产放行或工程安全判断。
 
 ## 先从一根悬臂梁开始

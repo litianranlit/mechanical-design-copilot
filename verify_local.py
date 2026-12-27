@@ -47,6 +47,7 @@ def fresh_environment(folder, wheels):
     run("空环境复算传动轴核算单", 20, "-S", "shaft_report.py", "docs/drive32.html")
     run("空环境逐项梁单元复核", 20, "-S", "shaft_elements.py", "docs/drive32.html")
     run("直齿轮正反转逐项梁单元复核", 20, "-S", "shaft_elements.py", "docs/gears30.html")
+    run("空环境整包核对传动轴与齿轮数据", 20, "-S", "shaft_bundle.py", "docs/gear-kit.zip")
     run("空环境复算同时加载选型单", 20, "-S", "portfolio_report.py", "docs/combined231.html")
     run("空环境核对联合选型与几何文件", 30, "-S", "portfolio_audit.py", "--full", "--cases", "30")
     if wheels:
@@ -88,7 +89,7 @@ def verify(folder, args):
             run("三工况、强度筛选与报告重载", 150, "browser_check.py", "--cases")
             run("悬臂梁同时加载、贡献解释及重载", 150, "browser_check.py", "--combined")
             run("传动轴实体、载荷组合与核算单", 150, "browser_check.py", "--shaft")
-            run("功率换算、平键及六项下载", 150, "browser_check.py", "--drive")
+            run("功率换算、平键和整包复算", 150, "browser_check.py", "--drive")
             run("直齿轮换算、反转和核算单恢复", 150, "browser_check.py", "--gears")
             run("决策单窄屏和最大规模打印", 90, "browser_check.py", "--plan-print")
     run("近邻建议留出检查", 15, "-S", "local_tags.py")

@@ -5,6 +5,55 @@ from shaft import compliance
 from shaft_geometry import profile
 
 
+def gear_forces(spec,case):
+    """沿 −X 观察两个啮合平面。仅标示方向，节圆和箭头长度不代表量值比例。"""
+    g=spec.gears
+    if g is None:
+        raise ValueError("需要直齿轮参数。")
+    group=case.number
+    theme="#173b50"
+    tangent="#af4812"
+    radial="#076e66"
+    parts=['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 296" role="img" '
+           f'aria-label="组合 {group} 直齿轮横截面，橙色为切向力，绿色为径向分离力">',
+           '<rect width="920" height="296" rx="13" fill="#eef5f8"/>',
+           f'<g fill="{theme}" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="16">',
+           f'<text x="22" y="31" font-weight="600">组合 {group}　·　T = {case.actions[4]/1000:.6g} N·m</text>',
+           '<text x="896" y="31" text-anchor="end" font-size="14">从 +X 端看　 /　 +Y 向右　 +Z 向上</text>',
+           '<path d="M20 45H900M460 60V246" stroke="#c7d9df"/>']
+    def arrow(x,y,u,v,color):
+        # 沿指定单位向量画线及箭头，避免移动平台丢失 SVG 外部标记。
+        a,b=x+43*u,y+43*v
+        return (f'<path d="M{x} {y}L{a} {b}" stroke="{color}" stroke-width="4"/>'
+                f'<path fill="{color}" d="M{a+7*u} {b+7*v}L{a-6*u+6*v} {b-6*v-6*u}'
+                f'L{a-6*u-6*v} {b-6*v+6*u}Z"/>')
+
+    for idx,((ft,fr,fy,fz),d,side) in enumerate(zip(g.components(case.actions[4]),(g.pitch1,g.pitch2),
+                                                  (g.side1,g.side2),strict=True)):
+        offset=idx*452
+        cx,cy=116+offset,161
+        u,v={"+Y":(1,0),"-Y":(-1,0),"+Z":(0,-1),"-Z":(0,1)}[side]
+        x,y=cx+60*u,cy+60*v
+        sign=1 if ft>0 else -1
+        parts.extend([f'<circle cx="{cx}" cy="{cy}" r="60" fill="#d7e6ed" stroke="#3f6a80" '
+                      'stroke-width="2" stroke-dasharray="8 4"/>',
+                      f'<circle cx="{cx}" cy="{cy}" r="19" fill="white" stroke="#3f6a80"/>',
+                      f'<path d="M{cx-75} {cy}h150M{cx} {cy-75}v150" stroke="#7b939e" stroke-dasharray="3 4"/>',
+                      f'<circle cx="{x+19*u}" cy="{y+19*v}" r="19" fill="#fff" stroke="#869da8"/>',
+                      arrow(x,y,v*sign,-u*sign,tangent),arrow(x,y,-u,-v,radial),
+                      f'<circle cx="{x}" cy="{y}" r="4" fill="{theme}"/>',
+                      f'<g transform="translate({offset+224} 79)">',
+                      f'<text font-weight="600">轮 {idx+1}　·　配对轮在 {side}</text>',
+                      f'<text y="29" font-size="14">节圆 Ø{num(d)} mm</text>',
+                      f'<text y="70" fill="{tangent}" font-weight="600">Ft　{ft:.6g} N</text>',
+                      f'<text y="98" fill="{radial}" font-weight="600">Fr　{fr:.6g} N</text>',
+                      f'<text y="131" font-size="14">Fy　{fy:.6g} N</text>',
+                      f'<text y="154" font-size="14">Fz　{fz:.6g} N</text></g>'])
+    parts.extend(['<text x="460" y="279" text-anchor="middle" font-size="14">橙色 Ft 为切向力，绿色 Fr 为分离力。'
+                  '虚线圆为本轴节圆，小白圆示意配对轮。箭头只示方向。</text></g></svg>'])
+    return "".join(parts)
+
+
 def layout(spec,D):
     """X 向按长度比例定位，径向放大。固定文字区独立于两轮毂间距。"""
     s = spec
