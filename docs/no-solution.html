@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="beam-v1" content="{&quot;inputs&quot;: {&quot;length_mm&quot;: 600.0, &quot;width_mm&quot;: 20.0, &quot;force_n&quot;: 50.0, &quot;e_mpa&quot;: 200000.0, &quot;density_kg_m3&quot;: 7850.0, &quot;heights_mm&quot;: [20.0, 30.0, 40.0], &quot;max_deflection_mm&quot;: 0.1}, &quot;view&quot;: 2}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>悬臂梁计算书 · h = 40.0 mm</title>
+<style>
+@page {size:A4 portrait;margin:14mm 15mm}
+*{box-sizing:border-box}
+body{margin:0;background:#edf2f4;color:#203749;font:16px/1.6 "Microsoft YaHei",sans-serif;
+     font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+main,article{max-width:920px;margin:24px auto;background:white;padding:4%}
+h1{font-size:1.65em;line-height:1.3;margin:0 0 .6em}
+h2{font-size:1.15em;margin:1em 0 .4em;color:#08675f;break-after:avoid}
+header{border-top:3px solid #087970;padding:.5em 0;color:#43586d;letter-spacing:.08em}
+p,figure,ol,ul{margin:.55em 0}ol,ul{padding-left:1.6em}
+li{margin:.2em 0}figure,li,tr,.result{break-inside:avoid}
+.result{padding:.45em .8em;border-left:4px solid #087970;background:#edf6f4}
+svg{width:100%;display:block;max-width:660px;margin:auto}
+figcaption,ul{font-size:.9em;color:#43586d}
+section{overflow:auto}table{width:100%;border-collapse:collapse;font-size:.92em}
+th,td{padding:.45em;border-bottom:1px solid #b5c4cb;text-align:right;white-space:nowrap}
+th{border-top:1px solid #203749}td:last-child{font-weight:bold}
+@media screen and (max-width:600px){
+ main,article{margin:8px auto;padding:14px;font-size:15px}
+ h1{font-size:1.35em}
+}
+@media print{
+ body{font-size:10pt;line-height:1.45;background:white;color:black}
+ main,article{margin:0;padding:0;max-width:none}
+ article{break-before:page}section{overflow:visible}
+ table{table-layout:fixed;font-size:9pt}
+ th,td{white-space:normal;padding:.35em;overflow-wrap:anywhere}
+ th:nth-child(5){width:8%}th:last-child{width:14%}
+ thead{display:table-header-group}
+ svg{max-width:155mm}
+ p{orphans:2;widows:2}
+}
+</style></head><body>
+<main>
+<header>01　方案比较　/　自由端集中力</header>
+<h1>实心矩形悬臂梁计算书</h1>
+<p class="result"><strong>无符合条件的方案。高度 40.0 mm 的下挠最小，为 0.16875 mm，仍比上限 0.1 mm 多 0.06875 mm。</strong><br>
+当前查看高度 40.0 mm，质量 3.768 kg。下挠超限，超过上限约 0.06875 mm。</p>
+
+<h2>计算条件与查看项</h2>
+<p>左端固定，右端竖直向下集中力 F = 50.0 N。L = 600.0 mm，
+水平宽度 b = 20.0 mm，竖直高度 h = 40.0 mm。E = 200000.0 MPa，ρ = 7850.0 kg/m³。</p>
+<figure>
+<svg viewBox="0 0 660 184" role="img" aria-label="左端固定，右端集中力向下，右图为自由端截面">
+<g fill="none" stroke="#203749" stroke-width="1.6">
+<path d="M44 48l-12 10 M44 57l-12 10 M44 66l-12 10 M44 75l-12 10 M44 84l-12 10 M44 93l-12 10 M44 102l-12 10 M44 111l-12 10 M44 120l-12 10 M44 46V131"/>
+<rect x="44" y="73" width="348" height="28" fill="#d7efec"/>
+<path d="M44 87H392" stroke-dasharray="8 4"/>
+<path d="M44 111V136 M392 111V136 M44 130H392 M52 126L44 130L52 134 M384 126L392 130L384 134"/>
+<path d="M392 18V70" stroke="#ab4916" stroke-width="3"/>
+<path d="M386 59L392 72L398 59Z" fill="#ab4916" stroke="none"/>
+<rect id="section" x="515.0" y="39.0" width="46.0" height="92.0" fill="#d7efec"/>
+<path d="M479 85H597 M538 26V144" stroke-dasharray="6 4"/>
+</g>
+<g font-size="14" fill="#203749">
+<text x="16" y="28">固定端</text><text x="374" y="34" text-anchor="end" fill="#923e12">F = 50.0 N</text>
+<text x="400" y="56">−Z</text><text x="400" y="99">+X</text>
+<text x="218" y="155" text-anchor="middle">L = 600.0 mm</text>
+<text x="546" y="24">+Z</text><text x="602" y="90">+Y</text>
+<text x="538" y="158" text-anchor="middle">b = 20.0 mm</text>
+<text x="538" y="178" text-anchor="middle">h = 40.0 mm</text>
+</g></svg>
+<figcaption>图 1　侧视示意（不按比例）。右侧从自由端沿 −X 看，水平宽 b、竖直高 h 等比例绘制。</figcaption>
+</figure>
+<h2>候选截面　δ ≤ 0.1 mm</h2>
+<p>仅以自由端下挠筛选，按质量从合格项中选最轻者。按十进制输入用分数精确比较，显示值取近似。表中应力和下挠均取绝对值。</p>
+<section><table><thead><tr><th>h / mm</th><th>质量 / kg</th><th>最大弯曲正应力 / MPa</th>
+<th>下挠 / mm</th><th>达标</th><th>标记</th></tr></thead><tbody><tr><td>20.0</td><td>1.884</td><td>22.5</td><td>1.35</td><td>否</td><td></td></tr><tr><td>30.0</td><td>2.826</td><td>10.0</td><td>0.4</td><td>否</td><td></td></tr><tr><td>40.0</td><td>3.768</td><td>5.625</td><td>0.16875</td><td>否</td><td>查看</td></tr></tbody></table></section>
+<p>均匀线弹性、等截面、小挠度 Euler–Bernoulli 梁，忽略自重、剪切变形与连接局部效应。未校核强度，仅供教学。</p>
+<h2>确认时的字段来源</h2><ul><li data-field="length_mm">伸出长度（mm） · 原文 · 60 cm</li><li data-field="width_mm">水平宽度（mm） · 原文 · 20 mm</li><li data-field="heights_mm">竖直候选高度（mm） · 原文 · 20、30 或 40 mm</li><li data-field="force_n">向下集中力（N） · 原文 · 50 N</li><li data-field="e_mpa">弹性模量（MPa） · 原文 · 200 GPa</li><li data-field="density_kg_m3">密度（kg/m³） · 原文 · 7850 kg/m3</li><li data-field="max_deflection_mm">挠度上限（mm） · 原文 · 0.1 mm</li></ul>
+</main>
+<article>
+<header>02　查看项复算　/　h = 40.0 mm</header>
+<h1>固定端内力与自由端位移</h1>
+<p>固定端中心为原点。沿 X、Y、Z 的尺寸依次为 600.0 × 20.0 × 40.0 mm，集中力沿 −Z。</p>
+<figure>
+<svg viewBox="0 0 610 196" role="img" aria-label="从固定端到自由端的竖向位移曲线">
+<path d="M60 150V30H550V150Z M305 30V150 M60 90H550" fill="none" stroke="#96a8b5" stroke-dasharray="4 4"/>
+<path d="M60 150V30H550" fill="none" stroke="#203749"/>
+<polyline points="60.00,30.00 64.90,30.02 69.80,30.07 74.70,30.16 79.60,30.28 84.50,30.44 89.40,30.64 94.30,30.86 99.20,31.12 104.10,31.41 109.00,31.74 113.90,32.10 118.80,32.49 123.70,32.91 128.60,33.36 133.50,33.85 138.40,34.36 143.30,34.91 148.20,35.48 153.10,36.09 158.00,36.72 162.90,37.38 167.80,38.07 172.70,38.79 177.60,39.54 182.50,40.31 187.40,41.11 192.30,41.94 197.20,42.79 202.10,43.67 207.00,44.58 211.90,45.51 216.80,46.47 221.70,47.45 226.60,48.45 231.50,49.48 236.40,50.53 241.30,51.60 246.20,52.70 251.10,53.82 256.00,54.96 260.90,56.12 265.80,57.31 270.70,58.51 275.60,59.74 280.50,60.98 285.40,62.25 290.30,63.53 295.20,64.84 300.10,66.16 305.00,67.50 309.90,68.86 314.80,70.24 319.70,71.63 324.60,73.04 329.50,74.47 334.40,75.91 339.30,77.37 344.20,78.85 349.10,80.34 354.00,81.84 358.90,83.36 363.80,84.89 368.70,86.44 373.60,88.00 378.50,89.57 383.40,91.16 388.30,92.76 393.20,94.37 398.10,95.99 403.00,97.62 407.90,99.26 412.80,100.92 417.70,102.58 422.60,104.25 427.50,105.94 432.40,107.63 437.30,109.33 442.20,111.04 447.10,112.76 452.00,114.48 456.90,116.21 461.80,117.95 466.70,119.69 471.60,121.45 476.50,123.20 481.40,124.96 486.30,126.73 491.20,128.50 496.10,130.28 501.00,132.06 505.90,133.84 510.80,135.63 515.70,137.42 520.60,139.21 525.50,141.01 530.40,142.80 535.30,144.60 540.20,146.40 545.10,148.20 550.00,150.00" fill="none" stroke="#087970" stroke-width="3"/>
+<circle cx="550" cy="150.00" r="4" fill="#087970"/>
+<g fill="#203749" font-size="14">
+<text x="48" y="34" text-anchor="end">0</text>
+<text x="60" y="18">竖向位移 / mm</text>
+<text x="550" y="18" text-anchor="end">底线 −0.16875 mm</text>
+<text x="60" y="176">固定端</text>
+<text x="305" y="176" text-anchor="middle">L / 2</text>
+<text x="550" y="176" text-anchor="end">L</text>
+</g></svg>
+<figcaption>图 2　实线为查看项 h = 40.0 mm，端点 −0.16875 mm。
+向上为正，横纵轴独立缩放。两端之间等分 100 段。</figcaption>
+</figure>
+<h2>逐步代入　mm · N · MPa · kg/m³</h2>
+<ol>
+<li>截面二次矩 I = bh³/12 = 20.0 × 40.0³ / 12 ≈ 106666.66666666667 mm⁴</li>
+<li>固定端弯矩 M = FL = 50.0 × 600.0 = 30000.00 N·mm</li>
+<li>最大弯曲正应力 σ = Mh/(2I) = 30000.00 × 40.0 / (2 × 106666.66666666667) ≈ 5.625 MPa</li>
+<li>自由端下挠 δ = FL³/(3EI) = 50.0 × 600.0³ / (3 × 200000.0 × 106666.66666666667) ≈ 0.16875 mm</li>
+<li>未变形体积 V = Lbh = 600.0 × 20.0 × 40.0 = 480000.0 mm³ ≈ 0.00048 m³</li>
+<li>质量 m = ρV = 7850.0 × 480000.0 × 10⁻⁹ ≈ 3.768 kg</li>
+<li>令 t = x/L，位移 u<sub>z</sub> = −δ t²(3−t)/2。中点 x = 300.0 mm，u<sub>z</sub> = −5δ/16 = −0.052734375 mm。</li>
+</ol>
+<p class="result">下挠判定　下挠 0.16875 mm > 0.1 mm，超限。</p>
+<h2>单位与精度核对</h2>
+<p>1 MPa = 1 N/mm² = 10⁶ Pa，1 mm³ = 10⁻⁹ m³。将尺寸换为 m、E 换为 Pa，用十进制 40 位有效数字复算，再换回表中单位。</p>
+<p>ρLbh ≈ 3.768000 kg，6FL/(bh²) ≈ 5.625 MPa，4FL³/(Ebh³) ≈ 0.16875000 mm。
+三项最大相对差约 0，在 10⁻¹² 以内。核对值最多显示 12 位有效数字，不参与筛选。</p>
+</article>
+</body></html>

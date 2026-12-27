@@ -1,0 +1,42 @@
+{
+  "version": "beam-tags-v1",
+  "request_id": "9fafcedfbfe7fc877134da3737c7c1f135e170d91747b6cb15fb9110a470ac77",
+  "items": [
+    {
+      "source": "60 cm",
+      "field": "length_mm"
+    },
+    {
+      "source": "50 N",
+      "field": "force_n"
+    },
+    {
+      "source": "20 mm",
+      "field": "width_mm"
+    },
+    {
+      "source": "20",
+      "field": "heights_mm"
+    },
+    {
+      "source": "30",
+      "field": "heights_mm"
+    },
+    {
+      "source": "40 mm",
+      "field": "heights_mm"
+    },
+    {
+      "source": "200 GPa",
+      "field": "e_mpa"
+    },
+    {
+      "source": "7850 kg/m3",
+      "field": "density_kg_m3"
+    },
+    {
+      "source": "0.5 mm",
+      "field": "max_deflection_mm"
+    }
+  ]
+}

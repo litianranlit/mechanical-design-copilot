@@ -1,0 +1,119 @@
+"""在当前解释器下做离线验证。可只复制项目源码和测试到临时目录后运行。"""
+import argparse
+from functools import partial
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from time import monotonic
+
+from source_pack import copy_sources
+
+
+ROOT = Path(__file__).resolve().parent
+
+
+def check(folder, title, timeout, *args, python=sys.executable):
+    print(f"\n{title}（限时 {timeout} 秒）", flush=True)
+    start = monotonic()
+    try:
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTEST_", "PYTHON"))}
+        env.update(PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", PYTHONUTF8="1", PYTHONNOUSERSITE="1",
+                   PIP_CONFIG_FILE=os.devnull)
+        subprocess.run([python, "-E", "-s", "-X", "utf8", *args], cwd=folder,
+                       timeout=timeout, check=True, env=env)
+    except subprocess.TimeoutExpired as exc:
+        hint = "网页测试需要本机回环连接，可用 run.cmd core 单测非网页部分。" if title == "自动化测试" else ""
+        raise RuntimeError(f"{title}超时。{hint}") from exc
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"{title}失败，退出码 {exc.returncode}") from exc
+    print(f"{title}通过，用时 {monotonic() - start:.2f} 秒", flush=True)
+
+
+def fresh_environment(folder, wheels):
+    check(folder, "创建空虚拟环境", 45, "-m", "venv", "--without-pip", ".venv")
+    python = folder / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    run = partial(check, folder, python=python)
+    run("空环境确认原题并导出", 15, "launcher.py", "demo", "--review", "--confirm",
+        "--zip", "核对 40.zip", "--view", "40")
+    run("空环境独立复算", 15, "report_check.py", "核对 40.zip", "--details")
+    run("空环境沿用算例并修改上限", 15, "launcher.py", "demo", "--previous", "核对 40.zip",
+        "--review", "把上一组的挠度上限改为 0.2 mm。", "--confirm", "--zip", "收紧上限.zip")
+    run("空环境复算更新后的算例", 15, "report_check.py", "收紧上限.zip")
+    if wheels:
+        # 借用调用方的 pip 安装到全新的环境，避免下载 pip 或依赖系统安装。
+        pip = ("-m", "pip", "--isolated", "--disable-pip-version-check", "--no-cache-dir",
+               "--python", str(python))
+        check(folder, "从本地 wheel 安装锁定依赖", 180, *pip, "install", "--no-index",
+              "--only-binary=:all:", "--find-links", str(wheels), "-r", "requirements-win312.lock",
+              "-r", "requirements-dev.txt")
+        check(folder, "依赖关系检查", 45, *pip, "check")
+        run("开发环境版本核对", 15, "launcher.py", "doctor")
+    return python
+
+
+def verify(folder, args):
+    python = fresh_environment(folder, args.wheelhouse) if args.fresh or args.wheelhouse else sys.executable
+    run = partial(check, folder, python=python)
+    if not args.fresh:
+        skip = ("--ignore=tests/test_web.py", "--ignore=tests/test_geometry.py") if args.core else ()
+        with TemporaryDirectory(dir=folder, prefix="test-work-") as scratch:
+            run("核心测试" if args.core else "自动化测试", 95, "-m", "pytest", "-q", "tests",
+                "--tb=short", "-p", "no:cacheprovider", "-c", "pytest.ini", "--confcutdir=.",
+                "--basetemp", str(Path(scratch) / "cases"), *skip)
+        if args.test or args.core:
+            return
+        run("数值范围、独立积分和下载包回放", 120, "-S", "numeric_audit.py", "--bundles")
+        if args.mixed:
+            run("多候选中文需求与下载包回放", 150, "-S", "numeric_audit.py", "--mixed")
+        if args.browser:
+            run("Chrome 网页操作和下载", 180, "browser_check.py")
+    run("近邻建议留出检查", 15, "-S", "local_tags.py")
+    run("学习教程交互示例", 15, "-S", "-m", "doctest", "docs/learn.md")
+    run("随附 ZIP 复算", 15, "-S", "report_check.py", "docs/beam40.zip", "--details")
+    run("随附 HTML、CSV 和 STEP 交叉核对", 15, "-S", "report_check.py",
+        "docs/comparison40.html", "--csv", "docs/curve40.csv", "--step", "docs/beam40.step")
+    run("无解时的查看项及文件", 15, "-S", "report_check.py",
+        "docs/no-solution.html", "--csv", "docs/curve40.csv", "--step", "docs/beam40.step")
+    run("临界超限样例", 15, "-S", "report_check.py", "docs/boundary17.html", "--details")
+    run("推荐项实体", 15, "-S", "step_check.py", "docs/beam30.step", "600", "20", "30")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="本地限时验证，不修改已有虚拟环境和随附样例")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--test", action="store_true", help="只运行 pytest")
+    mode.add_argument("--core", action="store_true", help="只运行不依赖 Streamlit 和 Plotly 的测试")
+    mode.add_argument("--fresh", action="store_true", help="在临时空虚拟环境中验证标准库流程")
+    mode.add_argument("--wheelhouse", type=Path, help="从本机可信 wheel 目录离线安装至临时环境并复测")
+    parser.add_argument("--clean", action="store_true", help="在项目内临时空目录复测，复用当前解释器")
+    parser.add_argument("--browser", action="store_true", help="追加本机无头 Chrome 验证")
+    parser.add_argument("--mixed", action="store_true", help="追加 2400 组多候选中文需求与 ZIP 回放")
+    args = parser.parse_args()
+    if (args.browser or args.mixed) and (args.test or args.core or args.fresh):
+        parser.error("--browser 和 --mixed 需要运行完整验证")
+    if args.wheelhouse:
+        if args.wheelhouse.anchor.startswith(("\\\\", "//")) or not args.wheelhouse.is_dir():
+            parser.error("--wheelhouse 需要本机目录")
+        args.wheelhouse = args.wheelhouse.resolve()
+        if not any(args.wheelhouse.glob("*.whl")):
+            parser.error("目录中没有 .whl 文件")
+    print(f"解释器 {sys.executable}", flush=True)
+    try:
+        if args.clean or args.fresh or args.wheelhouse:
+            with TemporaryDirectory(dir=ROOT, prefix="复现 check-") as temp:
+                folder = Path(temp)
+                copy_sources(folder)
+                verify(folder, args)
+        else:
+            verify(ROOT, args)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"验证未完成。{exc}", file=sys.stderr)
+        return 1
+    print("本轮所选检查全部通过。")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
