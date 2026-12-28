@@ -8,7 +8,7 @@ import verify_local
 
 
 @pytest.mark.parametrize("failure,reason", [
-    (subprocess.TimeoutExpired(["pytest"], 150), "超时"),
+    (subprocess.TimeoutExpired(["pytest"], 300), "超时"),
     (subprocess.CalledProcessError(2, ["pytest"]), "退出码 2"),
 ])
 def test_verifier_cleans_up_on_failure(tmp_path, monkeypatch, capsys, failure, reason):
@@ -17,7 +17,7 @@ def test_verifier_cleans_up_on_failure(tmp_path, monkeypatch, capsys, failure, r
     def fail(command, *, cwd, timeout, check, env):
         calls.append(command)
         assert command[0] == sys.executable and "pytest" in command
-        assert timeout == 150 and check and cwd.parent == tmp_path
+        assert timeout == 300 and check and cwd.parent == tmp_path
         raise failure
 
     monkeypatch.setattr(verify_local, "ROOT", tmp_path)
@@ -38,7 +38,7 @@ def test_isolate_pytest_and_limit_scope(tmp_path, monkeypatch, mode):
 
     def run(command, *, cwd, timeout, check, env):
         calls.append(command)
-        assert timeout == 150 and check and cwd == tmp_path
+        assert timeout == 300 and check and cwd == tmp_path
         assert not {"PYTHONPATH", "PYTEST_ADDOPTS", "PYTEST_PLUGINS"}.intersection(env)
         assert env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] == "1"
         assert "pytest.ini" in command and "--confcutdir=." in command
@@ -73,7 +73,11 @@ def test_new_interpreter_used_for_every_stage(tmp_path, monkeypatch, wheels):
     (tmp_path / "sample.whl").touch()
 
     def run(command, *, cwd, timeout, check, env):
-        assert cwd.parent == tmp_path and check and 0 < timeout <= 180
+        assert cwd.parent == tmp_path and check
+        if "pytest" in command:
+            assert timeout == 300
+        else:
+            assert 0 < timeout <= 180
         calls.append(command)
         if "venv" in command:
             assert "--without-pip" in command

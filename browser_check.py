@@ -314,6 +314,8 @@ def exercise(ws, folder, url):
         raw = path.read_bytes()
         if not keep:
             path.unlink()
+        if filename in ("rotor-study.zip","rotor.step","input.json","beam.vtk","rotor-solid.vtk","report.html","comparison.csv"):
+            return raw
         if filename=="shaft-design.zip":
             from shaft_bundle import verify_zip
             return verify_zip(raw)
@@ -349,6 +351,120 @@ def exercise(ws, folder, url):
     try:
         navigate(url)
         wait_for("解析到表单")
+        # 首屏的解析输入先出现，后面的设计开关可能还没有挂载。
+        until(lambda: js("document.querySelector('[data-testid=stApp]')?.getAttribute('data-test-script-state')==='notRunning'"))
+        if "--rotor" in sys.argv:
+            from rotor import assess,example_settings
+            from rotor_input import decode
+            from rotor_report import restore,build
+            from shaft import gear_example
+            link = js("""[...document.links].find(a=>a.textContent.includes('轴系联算与三维有限元'))?.href""")
+            assert link and link.endswith("?part=rotor") and link.startswith(url.rstrip("/"))
+            call("Emulation.setDeviceMetricsOverride",width=1400,height=2600,deviceScaleFactor=1,mobile=False)
+            navigate(link)
+            wait_for("确认并联算轴系")
+            if "--local-llm" not in sys.argv and js("!!document.querySelector('.st-key-ax_ai input:checked')"):
+                click("document.querySelector('.st-key-ax_ai label')")
+                until(lambda: js("!document.querySelector('.st-key-ax_ai input').checked"))
+            def confirm_study():
+                button("确认并联算轴系")
+                until(lambda: "联合初选 Ø30 mm" in js("document.body.innerText"),timeout=45)
+                if "--local-llm" in sys.argv:
+                    wait_for("Qwen3-4B 组织解读")
+            def panel(name):
+                label = f"[...document.querySelectorAll('.st-key-rt_panel label')].find(x=>x.innerText.trim()==='{name}')"
+                mouse_click(*stable_point(label))
+            confirm_study()
+            until(lambda: js("document.querySelector('.st-key-rt_results img')?.naturalWidth>0"))
+            send_turn("为什么不选6004","A 端 6004 的 L10h",shaft=True)
+            send_turn("哪个组合最伤轴","组合 2 贡献",shaft=True)
+            panel("轴承与疲劳")
+            wait_for("哪些组合消耗疲劳寿命")
+            wait_for("B 端初选 6004")
+            button("预演寿命与选型")
+            wait_for("最高为 36%")
+            wait_for("11482.47 h")
+            assert js("document.querySelector('.st-key-rt_shares input').value==='70、20、10'")
+            send_turn("组合2占比改为40%会怎样","重新初选 6204",shaft=True)
+            panel("装配设计")
+            wait_for("爆炸视图")
+            mouse_click(*stable_point("document.querySelector('.st-key-rt_explode label')"))
+            until(lambda: js("document.querySelector('.st-key-rt_explode input:checked')!==null && !!document.querySelector('.st-key-rt_scene canvas')"))
+            if "--simulation" in sys.argv:
+                button("生成并复核装配 STEP")
+                wait_for("9 个实体回读通过")
+                step=download("下载多实体 STEP","rotor.step")
+                assert step.count(b"MANIFOLD_SOLID_BREP")==9
+            if "--screens" in sys.argv:
+                time.sleep(.8)
+                capture_panel("rotor", "document.querySelector('.st-key-rt_results')")
+            panel("梁有限元")
+            wait_for("20 个梁单元")
+            assert b"POINTS 21 double" in download("下载梁网格 VTK","beam.vtk")
+            if "--simulation" in sys.argv:
+                panel("三维实体")
+                button("运行三维有限元")
+                until(lambda: "下载三维结果 VTK" in js("document.body.innerText"),timeout=60)
+                until(lambda: js("!!document.querySelector('.st-key-rt_solid_plot canvas')"))
+                vtk=download("下载三维结果 VTK","rotor-solid.vtk")
+                assert b"POINTS 4763 double" in vtk and b"CELL_TYPES 4096" in vtk
+                comparison=download("下载三维对照 CSV","comparison.csv")
+                assert len(comparison.decode("utf-8-sig").splitlines())==4
+                send_turn("三维复核结果","最大相对扭角幅值",readonly=True,shaft=True)
+                label = "[...document.querySelectorAll('.st-key-rt_level label')].find(x=>x.innerText.trim()==='装配轴标准')"
+                mouse_click(*stable_point(label))
+                wait_for("轴身有两处键槽")
+                until(lambda: "下载三维结果 VTK" not in js("document.body.innerText"))
+                button("运行三维有限元")
+                until(lambda: "下载三维结果 VTK" in js("document.body.innerText"),timeout=60)
+                wait_for("四面体体积")
+                tetra=download("下载三维结果 VTK","rotor-solid.vtk")
+                assert b"\n24\n24\n" in tetra
+                comparison=download("下载三维对照 CSV","comparison.csv").decode("utf-8-sig")
+                assert len(comparison.splitlines())==7 and "装配轴标准" in comparison
+                if "--screens" in sys.argv:
+                    time.sleep(.8)
+                    capture_panel("rotor-solid", "document.querySelector('.st-key-rt_results')")
+            panel("下载与复算")
+            spec=gear_example()
+            cfg=example_settings(spec)
+            assert decode(download("下载输入 JSON","input.json"))==(spec,cfg,30,2)
+            button("复算并生成联算包")
+            wait_for("下载轴系联算 ZIP")
+            study,d,case=restore(download("下载轴系联算 ZIP","rotor-study.zip",keep=True))
+            assert (study,d,case)==(assess(spec,cfg),30,2)
+            report=download("下载联算报告 HTML","report.html")
+            assert report==build(study,study.select(d),case)[0]["report.html"]
+            send_turn("目标寿命改为18000小时","请核对运行占比",shaft=True)
+            assert js("document.querySelector('.st-key-rt_hours input').value==='18000'")
+            confirm_study()
+            wait_for("B 端初选 6204")
+            root=call("DOM.getDocument")["root"]["nodeId"]
+            node=call("DOM.querySelector",nodeId=root,selector=".st-key-rt_import input[type=file]")["nodeId"]
+            call("DOM.setFileInputFiles",nodeId=node,files=[str(folder/"rotor-study.zip")])
+            wait_for("联算包复算一致")
+            until(no_downloads)
+            assert js("document.querySelector('.st-key-rt_hours input').value==='12000'")
+            confirm_study()
+            wait_for("B 端初选 6004")
+            panel("下载与复算")
+            wait_for("下载输入 JSON")
+            entry="document.querySelector('.st-key-rt_shares input')"
+            replace_text(entry,"60,15,5",submit=False)
+            until(no_downloads)
+            js("document.activeElement.blur()")
+            wait_for("占比之和必须为 100%")
+            call("Emulation.setDeviceMetricsOverride",width=360,height=780,deviceScaleFactor=1,mobile=True)
+            until(lambda:js("innerWidth===360 && document.documentElement.scrollWidth<=innerWidth"))
+            navigate("data:text/html;charset=utf-8;base64,"+base64.b64encode(report).decode())
+            assert js("document.documentElement.scrollWidth<=innerWidth && document.querySelectorAll('table').length===6")
+            call("Emulation.setEmulatedMedia", media="print")
+            call("Emulation.setDeviceMetricsOverride",width=1024,height=750,deviceScaleFactor=1,mobile=False)
+            assert js("[...document.querySelectorAll('.scroll')].every(e=>e.scrollWidth<=e.clientWidth+1)")
+            pdf = base64.b64decode(call("Page.printToPDF", preferCSSPageSize=True)["data"])
+            assert pdf.startswith(b"%PDF-")
+            print("轴系联算、装配与梁仿真、改参、下载复算、恢复、窄屏和打印通过。",flush=True)
+            return
         if any(m in sys.argv for m in ("--shaft","--drive","--gears")):
             from shaft import design,Spec,drive_example,gear_example
             from shaft_geometry import key_step
@@ -456,7 +572,7 @@ def exercise(ws, folder, url):
             if "--local-llm" not in sys.argv and js("!!document.querySelector('.st-key-dialog_ai input:checked')"):
                 click("document.querySelector('.st-key-dialog_ai label')")
                 until(lambda: js("!document.querySelector('.st-key-dialog_ai input').checked"))
-            click("document.querySelector('.st-key-joint_active label')")
+            mouse_click(*stable_point("document.querySelector('.st-key-joint_active label')"))
             wait_for("载入三工况教学示例")
             button("载入同时加载示例" if combined else "载入三工况教学示例")
             wait_for("已载入三个基础工况" if combined else "已载入三个独立工况")

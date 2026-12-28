@@ -8,6 +8,12 @@ from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
 SOURCES = (
+    "rotor.py", "rotor_fem.py", "rotor_life.py", "rotor_sensitivity.py", "rotor_cad.py", "rotor_input.py", "rotor_cli.py",
+    "rotor_assist.py", "rotor_report.py", "rotor_view.py", "rotor_plots.py", "rotor_solid.py",
+    "rotor_tetra.py", "rotor_review.py", "rotor_verify3d.py", "rotor_audit.py", "rotor_regression.py",
+    "tests/test_rotor.py", "tests/test_rotor_io.py", "tests/test_rotor_simulation.py",
+    "requirements-simulation.txt", "docs/rotor.md", "docs/rotor.png", "docs/rotor-solid.png",
+    "docs/rotor-study.zip", "docs/rotor-30.step", "docs/rotor-review.csv",
     "docs/beam-guide.md","docs/validation.md",
     "docs/gears30.html","docs/gears30.csv","docs/gears.png","docs/gear-kit.zip",
     "docs/gear-forward.svg","docs/gear-reverse.svg",

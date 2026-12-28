@@ -77,6 +77,7 @@ def populate(s):
 def start_blank():
     clear()
     state=st.session_state
+    state.pop("rt_ready",None)
     state.ax_blank=True
     populate_fields(dict.fromkeys((*FIELDS,"torque_nm","drive","key","gears")))
     state.ax_diameters=""
@@ -161,7 +162,9 @@ def clear_answer():
 def clear():
     clear_answer()
     # 手工修改后撤销旧对话会覆盖新数据。仅保留刚提交的一步可撤销修改。
-    for key in ("ax_packet","ax_undo","ax_index","ax_case","ax_restore","ax_prompt","ax_fine"):
+    for key in ("ax_packet","ax_undo","ax_index","ax_case","ax_restore","ax_prompt","ax_fine",
+                "rt_packet","rt_view","rt_case","rt_restore","rt_solid","rt_step","rt_package","rt_grid",
+                "rt_checks","rt_scanned","rt_grid_check","rt_trial","rt_percent"):
         st.session_state.pop(key,None)
 
 
@@ -175,6 +178,7 @@ def gear_switch():
 
 def reset(power=False,gears=False):
     clear()
+    st.session_state.pop("rt_ready",None)
     st.session_state.ax_blank = False
     populate(gear_example() if gears else drive_example() if power else Spec())
     prefix = "已载入直齿轮正反转示例" if gears else "已载入功率与平键示例" if power else "已载入三组载荷"
@@ -198,6 +202,9 @@ def restore():
     state.ax_blank = False
     populate(p.spec)
     state.ax_restore = (i,j)
+    state.pop("rt_ready", None)
+    if state.get("ax_study"):
+        state.rt_restore = (p.options[i].diameter, j+1)
     label="传动轴整包" if zipped else "传动轴核算单"
     state.ax_feedback = label+"复算一致。请核对后重新确认，恢复原查看直径和组合。"
 
@@ -205,7 +212,12 @@ def restore():
 def undo():
     old = st.session_state.pop("ax_undo")
     clear()
-    if isinstance(old,dict):
+    if isinstance(old,dict) and "rt_previous" in old:
+        from rotor_view import _form_values
+        spec, cfg = old["rt_previous"]
+        populate(spec)
+        st.session_state.update(_form_values(cfg))
+    elif isinstance(old,dict):
         st.session_state.update(old)
     else:
         populate(old)
@@ -227,7 +239,7 @@ def send():
     text = state.ax_message
     clear_answer()
     try:
-        if state.get("ax_blank") and not state.get("ax_packet"):
+        if state.get("ax_blank") and not state.get("ax_packet") and (not state.get("ax_study") or pending()):
             changes = updates(text,group_values(),geared=state.ax_geared)
             keys = (*FIELDS,*POWER,*KEY,*GEARS,*SIDES,"geared","from_power","with_key","torque_nm","goal","groups","diameters")
             prior = {"ax_"+k:state.get("ax_"+k,"") for k in keys}
@@ -237,6 +249,10 @@ def send():
             state.ax_feedback = f"已记录「{text}」。请继续补充或核对表单。"
             return
         s = read()
+        if state.get("ax_study"):
+            from rotor_view import command
+            command(s,text)
+            return
         if state.get("ax_packet") and state.ax_packet[0].spec==s:
             p = state.ax_packet[0]
             answer = query(p,p.options[state.ax_index].diameter,text)
@@ -474,17 +490,23 @@ def _results(p,answer,created):
 
 def page():
     state = st.session_state
+    direct = st.query_params.get("part") == "rotor"
     if "ax_span" not in state:
-        reset()
+        reset(gears=direct)
     st.html("""<style>
-    body:has([data-testid="InputInstructions"] span) :is(.st-key-ax_results,.st-key-ax_confirm) * {
+    body:has([data-testid="InputInstructions"] span) :is(.st-key-ax_results,.st-key-ax_confirm,.st-key-rt_results,.st-key-rt_confirm) * {
       visibility:hidden !important; pointer-events:none !important}
     </style>""")
     st.caption("MECHANICAL DESIGN COPILOT　 /　 02　零件设计")
-    st.title("阶梯传动轴设计")
-    st.write("两端轴承支承，两个轮毂同时传力。保留轴颈接口，比较轴身直径与各组载荷下的弯扭响应。")
+    active = st.toggle("轴系联算 · 轴承、疲劳、装配与有限元", value=direct, key="ax_study",on_change=clear)
+    st.title("轴系联算" if active else "阶梯传动轴设计")
+    st.write("沿用两端支承、两个轮毂的载荷组合，按运行时间筛选轴承和轴径，再查看装配与变形。"
+             if active else "两端轴承支承，两个轮毂同时传力。保留轴颈接口，比较轴身直径与各组载荷下的弯扭响应。")
     st.markdown("[返回悬臂梁选型](?part=beam)　·　输入材料和限制为教学假设，需按实际设计核实。")
     sidebar()
+    if active:
+        from rotor_view import page as study_page, import_panel
+        import_panel()
     with st.container(border=True):
         diam,goal = st.columns([1.6,1])
         diam.text_input("候选轴身直径 D（mm）",key="ax_diameters",max_chars=1000,on_change=clear)
@@ -503,6 +525,8 @@ def page():
             guide.write("三个系数分别乘轮毂 1 的两向力、轮毂 2 的两向力和传递扭矩。负数反向，0 卸载。各行独立，最多 8 组。")
             guide.caption("示例第二行把两处力分别放大 1.5 和 1.2 倍，扭矩放大 1.8 倍。")
             prompt="例如「扭矩改为80 N·m」「新增组合1、1、2」「比较24和28mm」"
+        if active:
+            prompt = "试试「目标寿命改为18000小时」「为什么不选6004」「哪个组合最伤轴」"
         st.chat_input(prompt,key="ax_message",max_chars=300,on_submit=send)
         if state.get("ax_feedback"):
             st.info(state.ax_feedback)
@@ -563,6 +587,9 @@ def page():
         _table(("组合","扭矩 N·m","轮 1 Fy N","轮 1 Fz N","轮 2 Fy N","轮 2 Fz N"),
                ((str(i),f"{t/1000:.7g}",*(f"{f:.7g}" for f in (y,z,u,v)))
                 for i,(y,z,u,v,t) in enumerate(map(spec.actions,spec.combos),1)))
+    if active:
+        study_page(spec)
+        return
     if st.button("确认并校核传动轴",type="primary",key="ax_confirm"):
         with st.spinner("逐个直径复算各载荷组合…"):
             p = design(spec)

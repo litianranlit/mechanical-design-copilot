@@ -49,6 +49,10 @@ def fresh_environment(folder, wheels):
     run("直齿轮正反转逐项梁单元复核", 20, "-S", "shaft_elements.py", "docs/gears30.html")
     run("空环境整包核对传动轴与齿轮数据", 20, "-S", "shaft_bundle.py", "docs/gear-kit.zip")
     run("空环境传动轴预览",15,"-S","launcher.py","shaft","--example","gears")
+    run("空环境复算轴系联算包", 30, "-S", "launcher.py", "rotor", "--previous", "docs/rotor-study.zip",
+        "--confirm", "--fine", "--ask", "为什么不选6004")
+    run("空环境迁移静力整包与调整寿命", 30, "-S", "launcher.py", "rotor", "--shaft", "docs/gear-kit.zip",
+        "--confirm", "--hours", "18000", "--zip", "联算核对.zip")
     run("空环境齿轮换向、追问和整包导出",20,"-S","launcher.py","shaft","--example","gears",
         "--confirm","--case","3","--view","30","--ask","组合3怎么算的","--fine","--zip","直齿轮核对.zip")
     run("空环境从上一轮恢复并改参",20,"-S","launcher.py","shaft","--previous","直齿轮核对.zip",
@@ -73,7 +77,7 @@ def verify(folder, args):
     if not args.fresh:
         skip = ("--ignore=tests/test_web.py", "--ignore=tests/test_geometry.py") if args.core else ()
         with TemporaryDirectory(dir=folder, prefix="test-work-") as scratch:
-            run("核心测试" if args.core else "自动化测试", 150, "-m", "pytest", "-q", "tests",
+            run("核心测试" if args.core else "自动化测试", 300, "-m", "pytest", "-q", "tests",
                 "--tb=short", "-p", "no:cacheprovider", "-c", "pytest.ini", "--confcutdir=.",
                 "--basetemp", str(Path(scratch) / "cases"), *skip)
         if args.test or args.core:
@@ -84,6 +88,10 @@ def verify(folder, args):
         run("多材料、多截面联合枚举与独立复算", 60, "-S", "portfolio_audit.py")
         run("联合选型中文解析与四类文件回读", 60, "-S", "portfolio_audit.py", "--full", "--cases", "100")
         run("阶梯轴曲率积分与组合核对", 60, "-S", "shaft_audit.py", "--full", "--cases", "100")
+        run("轴系两平面梁与弹性支承", 45, "-S", "rotor_audit.py", "frames", "--cases", "12")
+        run("分段疲劳和轴承寿命", 45, "-S", "rotor_audit.py", "life", "--cases", "24")
+        run("轴系逐档筛选与单独复算", 45, "-S", "rotor_regression.py", "grid", "--cases", "6")
+        run("轴系设计包恢复与改参", 45, "-S", "rotor_regression.py", "package", "--cases", "6")
         run("同时加载、分段积分及文件回读", 60, "-S", "combined_audit.py", "--full", "--cases", "100")
         if args.mixed:
             run("多候选中文需求与下载包回放", 150, "-S", "numeric_audit.py", "--mixed")
@@ -96,6 +104,7 @@ def verify(folder, args):
             run("传动轴实体、载荷组合与核算单", 150, "browser_check.py", "--shaft")
             run("功率换算、平键和整包复算", 150, "browser_check.py", "--drive")
             run("直齿轮换算、反转和核算单恢复", 150, "browser_check.py", "--gears")
+            run("轴承、疲劳、装配、梁有限元和联算恢复", 150, "browser_check.py", "--rotor")
             run("决策单窄屏和最大规模打印", 90, "browser_check.py", "--plan-print")
     run("近邻建议留出检查", 15, "-S", "local_tags.py")
     run("学习教程交互示例", 15, "-S", "-m", "doctest", "docs/learn.md")

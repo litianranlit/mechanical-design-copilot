@@ -28,8 +28,9 @@ from views import curve, geometry, limit_table, section
 from report import comparison_text, loading_diagram, model_notes, precision_notes, shortfall, tradeoff
 from report_check import verify_bundle
 
-shaft_mode = st.query_params.get("part") == "shaft"
-st.set_page_config(page_title="阶梯传动轴设计" if shaft_mode else "悬臂梁方案比较器", layout="wide")
+shaft_mode = st.query_params.get("part") in ("shaft", "rotor")
+st.set_page_config(page_title="轴系联算" if st.query_params.get("part") == "rotor" else
+                   "阶梯传动轴设计" if shaft_mode else "悬臂梁方案比较器", layout="wide")
 st.html("""<style>
 /* 编辑值尚未送到 Python 时，先在浏览器中撤下结果和下载入口。 */
 [data-testid="InputInstructions"] span { display: none; }
@@ -98,7 +99,7 @@ if shaft_mode:
     st.stop()
 with st.container(horizontal=True,vertical_alignment="center"):
     st.caption("MECHANICAL DESIGN COPILOT　 /　 01　截面选型")
-    st.markdown("[打开阶梯传动轴设计 ↗](?part=shaft)")
+    st.markdown("[打开阶梯传动轴设计 ↗](?part=shaft)　 ·　 [轴系联算与三维有限元 ↗](?part=rotor)")
 st.title("悬臂梁方案比较")
 st.write("左端固定，右端竖直向下受集中力。可比较实心矩形，也可以联合选择材料、截面和尺寸。")
 

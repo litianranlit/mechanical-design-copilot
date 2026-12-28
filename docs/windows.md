@@ -26,6 +26,7 @@ py -3.12 -m venv .venv
 | 只打开网页 | [requirements.txt](../requirements.txt) | Streamlit、Plotly 及其依赖，允许兼容版本 |
 | 开发和测试 | [requirements-dev.txt](../requirements-dev.txt) | 增加 pytest 和浏览器检查用的 websockets |
 | 重现本机版本 | [requirements-win312.lock](../requirements-win312.lock) | Windows x64、CPython 3.12 的 40 个固定版本，含开发工具，不含 pip |
+| 三维有限元与装配 | [requirements-simulation.txt](../requirements-simulation.txt) | 在网页环境中增装 SciPy、Gmsh，沿用锁定版 NumPy。梁有限元、轴承与寿命初筛无需安装此项 |
 
 wheel 是 Python 的预构建安装包，扩展名为 `.whl`。离线安装需要事先备好来自可信来源的兼容文件，项目不附带这些文件。把所需文件放在项目 `wheelhouse` 目录，直接放在这一层。不能只准备四个直接依赖，它们使用的其他包也要有。本机安装演练使用 pip 26.3。以下命令只访问本地安装包。
 
@@ -45,6 +46,14 @@ wheel 是 Python 的预构建安装包，扩展名为 `.whl`。离线安装需�
 
 ## 3　启动和停止
 
+试用[轴系联算](rotor.md)时，打开本机网页并选择“轴系联算与三维有限元”。若要计算毛坯与带槽轴、导出多实体 STEP，请先关闭网页服务并安装仿真依赖。离线时在 install 后增加 `--no-index --find-links .\wheelhouse`，同时准备好上述三种包。
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements-simulation.txt
+.\.venv\Scripts\python.exe -m pip check
+.\run.cmd rotor --confirm --tetra 1 --ask "三维复核结果"
+```
+
 双击项目根目录的 `run.cmd`，或执行 `.\run.cmd web`。保留窗口，浏览器手动打开 http://127.0.0.1:8501 。这里只监听本机回环地址，其他电脑无法用这个地址访问。按 Ctrl+C 停止，若批处理询问是否终止，输入 Y。端口被占用时改用 `.\run.cmd web --port 8502`，按提示更换地址。启动器关闭了自动监视，修改代码后重启。
 
 启动器会临时切到项目根目录，结束后返回原目录。无需激活环境、修改 PATH、开放防火墙或调整 PowerShell 执行策略。相对导出路径以项目根目录为准。涉及复杂引号、百分号或 shell 特殊字符的中文输入，推荐直接粘贴到网页。PyCharm 可指定项目 `.venv\Scripts\python.exe`，运行 `demo.py` 或 `launcher.py`，工作目录选项目根目录。
@@ -61,7 +70,7 @@ wheel 是 Python 的预构建安装包，扩展名为 `.whl`。离线安装需�
 | `.\run.cmd verify --clean --mixed` | 修改解析、排序或恢复代码后 | 附加 2,400 组乱序中文输入与多候选 ZIP 复算，限时 150 秒，可同时加 `--browser` |
 | `.\run.cmd verify --wheelhouse .\wheelhouse --browser` | 已备齐本地 wheel，要验证重新安装 | 先验证空环境，再用调用方的 pip 把依赖安装至临时环境，核对版本并在新环境做完整验证 |
 
-运行最后一条命令时，调用方只需要带有支持 `--python` 选项的 pip，无需先在原环境安装网页依赖。可去掉 `--browser`。本地安装限时 180 秒。pytest 限时 150 秒，数值与 ZIP 回放 120 秒，主流程 Chrome 180 秒，两种选型网页各 150 秒，打印 90 秒，各项样例检查 15 秒。失败时停在对应阶段，返回非零退出码。测试禁用第三方 pytest 插件自动加载，清除子进程的外部 pytest 参数和 Python 路径设置，使用项目内独立临时测试目录。复制模式全部在副本内检查随附文件。
+运行最后一条命令时，调用方只需要带有支持 `--python` 选项的 pip，无需先在原环境安装网页依赖。可去掉 `--browser`。本地安装限时 180 秒。pytest 限时 300 秒，数值与 ZIP 回放 120 秒，主流程 Chrome 180 秒，两种选型网页各 150 秒，打印 90 秒，各项样例检查 15 秒。失败时停在对应阶段，返回非零退出码。测试禁用第三方 pytest 插件自动加载，清除子进程的外部 pytest 参数和 Python 路径设置，使用项目内独立临时测试目录。复制模式全部在副本内检查随附文件。
 
 ### 故障定位
 

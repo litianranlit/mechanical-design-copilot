@@ -9,6 +9,109 @@ from demo import EXAMPLE, HEIGHTS_MM
 from views import geometry, curve, report
 
 
+@pytest.fixture
+def rotor_page(monkeypatch):
+    import local_llm
+    monkeypatch.setattr(local_llm, "installed", lambda: False)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app.py"), default_timeout=20)
+    app.query_params["part"] = "rotor"
+    app.run()
+    app.button(key="rt_confirm").click().run()
+    assert not app.exception and app.selectbox(key="rt_view").value == 30
+    return app
+
+
+def test_rotor_sensitivity_apply_only_after_preview(rotor_page):
+    from rotor_view import PAGES
+    page = rotor_page
+    page.radio(key="rt_panel").set_value(PAGES[1]).run()
+    page.slider(key="rt_percent").set_value(40).run()
+    page.button(key="rt_preview").click().run()
+    assert not page.exception and not page.error
+    assert page.session_state.rt_trial[0].settings.duty.shares == (52.5,40,7.5)
+    assert page.session_state.rt_packet[0].settings.duty.shares == (70,20,10)
+    page.selectbox(key="rt_case").set_value(3).run()
+    assert "rt_trial" not in page.session_state
+    page.selectbox(key="rt_case").set_value(2).run()
+    page.slider(key="rt_percent").set_value(40).run()
+    page.button(key="rt_preview").click().run()
+    page.button(key="rt_use_trial").click().run()
+    assert not page.exception and "rt_packet" not in page.session_state
+    page.button(key="rt_confirm").click().run()
+    assert page.session_state.rt_packet[0].preferred.supports[1].chosen.bearing.code == "6204"
+    page.button(key="ax_undo_action").click().run()
+    assert page.text_input(key="rt_shares").value == "70、20、10"
+
+
+def test_rotor_grid_and_undo(rotor_page):
+    page = rotor_page
+    page.button(key="rt_refine").click().run()
+    assert page.session_state.rt_grid.preferred.diameter == 28.4
+    page.button(key="rt_apply").click().run()
+    assert "rt_packet" not in page.session_state
+    page.button(key="rt_confirm").click().run()
+    assert page.selectbox(key="rt_view").value == 28.4
+    assert page.session_state.rt_packet[0].preferred.diameter == 28.4
+    page.button(key="ax_undo_action").click().run()
+    page.button(key="rt_confirm").click().run()
+    assert not page.exception and page.selectbox(key="rt_view").value == 30
+
+
+def test_rotor_form_survives_nav_but_not_reset(rotor_page):
+    page = rotor_page
+    page.chat_input(key="ax_message").set_value("目标寿命改为18000小时").run()
+    assert page.text_input(key="rt_hours").value == "18000"
+    assert "rt_packet" not in page.session_state
+    page.toggle(key="ax_study").set_value(False).run()
+    page.button(key="ax_confirm").click().run()
+    page.toggle(key="ax_study").set_value(True).run()
+    assert not page.exception and page.text_input(key="rt_hours").value == "18000"
+    page.button(key="rt_confirm").click().run()
+    assert page.session_state.rt_packet[0].preferred.supports[1].chosen.bearing.code == "6204"
+    page.button(key="ax_power_demo").click().run()
+    assert page.text_input(key="rt_hours").value == "12000"
+
+
+def test_rotor_pages_and_stale_files(rotor_page):
+    from rotor_view import PAGES
+    page = rotor_page
+    for group in PAGES[1:]:
+        page.radio(key="rt_panel").set_value(group).run()
+        assert not page.exception and not page.error
+    page.button(key="rt_make").click().run()
+    assert len(page.get("download_button")) == 3
+    page.selectbox(key="rt_case").set_value(3).run()
+    assert "rt_package" not in page.session_state and len(page.get("download_button")) == 1
+    page.selectbox(key="rt_view").set_value(28).run()
+    page.radio(key="rt_panel").set_value(PAGES[2]).run()
+    assert page.warning and not page.get("download_button")
+    page.text_input(key="rt_shares").set_value("80,10,5").run()
+    assert page.error and "rt_packet" not in page.session_state
+    page.text_input(key="rt_shares").set_value("80,15,5").run()
+    assert not page.error and "rt_packet" not in page.session_state
+
+
+def test_rotor_solid_state(rotor_page):
+    pytest.importorskip("scipy")
+    from rotor_view import PAGES
+    page = rotor_page
+    page.radio(key="rt_panel").set_value(PAGES[4]).run()
+    page.radio(key="rt_level").set_value(2).run()
+    page.button(key="rt_solve").click().run()
+    assert len(page.session_state.rt_solid[2]) == 3
+    page.selectbox(key="rt_case").set_value(3).run()
+    assert len(page.get("download_button")) == 2 and not page.exception
+    page.chat_input(key="ax_message").set_value("三维复核结果").run()
+    assert "最大相对扭角幅值" in page.session_state.ax_feedback
+    page.selectbox(key="rt_view").set_value(28).run()
+    assert not page.get("download_button")
+    page.button(key="rt_solve").click().run()
+    page.radio(key="rt_panel").set_value(PAGES[0]).run()
+    assert any("实体对照出现超限" in item.value for item in page.warning)
+    page.text_input(key="rt_hours").set_value("15000").run()
+    assert "rt_checks" not in page.session_state and "rt_solid" not in page.session_state
+
+
 def plan_say(page, message):
     page.chat_input(key="turn_input").set_value(message).run()
     assert not page.exception, page.exception

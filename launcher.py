@@ -55,19 +55,23 @@ def main():
         epilog="""web [--port 8501]   启动网页，只监听 127.0.0.1
 demo [--review]     运行命令行示例，更多选项见 demo --help
 shaft               离线预览传动轴，更多选项见 shaft --help
+rotor               轴系联算、三维有限元与装配导出，详见 rotor --help
 doctor              对照完整开发环境的包版本
-test                全部 pytest，限时 150 秒
-core                排除网页和图形测试，限时 150 秒
+test                全部 pytest，限时 300 秒
+core                排除网页和图形测试，限时 300 秒
 verify [--clean]    分阶段复测，更多选项见 verify --help""",
     )
     parser.add_argument("command", nargs="?", default="web",
-                        choices=("web", "demo", "shaft", "doctor", "test", "core", "verify"))
+                        choices=("web", "demo", "shaft", "rotor", "doctor", "test", "core", "verify"))
     parser.add_argument("options", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     os.chdir(ROOT)
     if args.command == "shaft":
         import shaft_cli
         return shaft_cli.main(args.options)
+    if args.command == "rotor":
+        import rotor_cli
+        return rotor_cli.main(args.options)
     if args.command == "doctor":
         if args.options:
             parser.error("doctor 不接受额外参数")

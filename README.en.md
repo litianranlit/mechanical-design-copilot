@@ -2,6 +2,12 @@
 
 [中文说明](README.md) · [Chinese walkthrough](docs/learn.md) · [Short demo of an earlier build](docs/demo.webm) · [Sample calculation report](docs/comparison40.html)
 
+**Shaft assemblies and finite elements**　Open `?part=rotor` on the local web app or run `py -3.12 -X utf8 -S launcher.py rotor` to preview the inputs. Append `--confirm --fine` after reviewing them. The standard library covers radial bearing selection, rotating bending fatigue, layout, beam elements and a reproducible [design package](docs/rotor-study.zip).
+
+For 3D analysis and [multi-solid STEP](docs/rotor-30.step), install `.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements-simulation.txt` after the web setup below. Run `.\run.cmd rotor --confirm --scan-assembly --comparison review.csv` to reproduce the [comparison](docs/rotor-review.csv). The [worked example](docs/rotor.md) shows why a 28.4 mm shaft that passes the beam screen exceeds the hub displacement limit with a solid model. The two solvers use Hex8 elements for the blank and Tet10 elements for the shaft with its nominal keyways. See the [exploded view](docs/rotor.png) and [simulation](docs/rotor-solid.png).
+
+For teaching and preliminary comparison only. The fatigue example extrapolates an assumed S–N curve. Bearing ratings cover individual radial bearings. The structural models solve one shaft and omit contact, transients, tooth strength and manufacturing tolerances.
+
 **Quick start on Windows x64**　Install Python 3.12, unpack the [source ZIP](https://github.com/litianranlit/mechanical-design-copilot/archive/refs/heads/main.zip) and open PowerShell in the folder containing `run.cmd`. Dependency installation needs access to a package index. No model or API key is required.
 
 ```powershell
@@ -12,7 +18,7 @@ py -3.12 -m venv .venv
 
 Open the local URL printed by the launcher. Choose 打开阶梯传动轴设计 → 载入直齿轮正反转示例 → 确认并校核传动轴. In the [spur gear example](docs/gears30.html), two gears on a common shaft each mesh with an external gear. Reversing torque reverses the tangential forces while the radial forces still point away from the mating gears. The 30 mm shaft meets the example constraints. See the [force components and results](docs/gears30.csv). Gear tooth geometry, tooth strength and service life are outside the model.
 
-Run `.\run.cmd web` and open the shaft workspace from the top of the page. The [stepped shaft walkthrough](docs/shaft.md) covers two bearing supports, signed transverse forces at two hubs, transmitted torque and up to eight load combinations. The default exercise selects a 28 mm shaft body from nine sizes. A 0.1 mm search gives 26.6 mm. The [power and parallel key example](docs/drive32.html) also checks nominal key shear and bearing pressure. The [STEP blank](docs/shaft28.step) has no keyways. The model omits stress concentration, fatigue, vibration and manufacturing details. All values are teaching assumptions.
+The separate [static shaft walkthrough](docs/shaft.md) covers two supports, signed transverse forces at two hubs, transmitted torque and up to eight load combinations. The default static exercise selects a 28 mm shaft body from nine sizes. A 0.1 mm search gives 26.6 mm. The [power and parallel key example](docs/drive32.html) also checks nominal key shear and bearing pressure. The [static STEP blank](docs/shaft28.step) has no keyways. This static exercise omits stress concentration, fatigue, vibration and manufacturing details. All values are teaching assumptions.
 
 The cantilever selector also supports explicit simultaneous downward loads. Enter nonnegative factors for each base case and a separate deflection limit per combination. The [worked example](docs/combined231.html) keeps 17 of the 45 designs that passed the separate cases.
 
