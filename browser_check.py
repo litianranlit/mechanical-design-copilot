@@ -374,6 +374,13 @@ def exercise(ws, folder, url):
             def panel(name):
                 label = f"[...document.querySelectorAll('.st-key-rt_panel label')].find(x=>x.innerText.trim()==='{name}')"
                 mouse_click(*stable_point(label))
+            def wait_for_hours(value):
+                # 对话反馈先于输入框回填，下载区也可能在界面重绘前先隐藏。
+                until(lambda: js(f"""
+                    document.querySelector('[data-testid=stApp]')?.getAttribute('data-test-script-state')==='notRunning'
+                    && document.querySelector('.st-key-rt_hours input')?.value==='{value}'
+                    && !document.querySelector('.st-key-rt_results')
+                """))
             confirm_study()
             until(lambda: js("document.querySelector('.st-key-rt_results img')?.naturalWidth>0"))
             send_turn("为什么不选6004","A 端 6004 的 L10h",shaft=True)
@@ -381,11 +388,11 @@ def exercise(ws, folder, url):
             panel("轴承与疲劳")
             wait_for("哪些组合消耗疲劳寿命")
             wait_for("B 端初选 6004")
+            send_turn("组合2占比改为40%会怎样","重新初选 6204",shaft=True)
             button("预演寿命与选型")
             wait_for("最高为 36%")
             wait_for("11482.47 h")
             assert js("document.querySelector('.st-key-rt_shares input').value==='70、20、10'")
-            send_turn("组合2占比改为40%会怎样","重新初选 6204",shaft=True)
             panel("装配设计")
             wait_for("爆炸视图")
             mouse_click(*stable_point("document.querySelector('.st-key-rt_explode label')"))
@@ -436,7 +443,7 @@ def exercise(ws, folder, url):
             report=download("下载联算报告 HTML","report.html")
             assert report==build(study,study.select(d),case)[0]["report.html"]
             send_turn("目标寿命改为18000小时","请核对运行占比",shaft=True)
-            assert js("document.querySelector('.st-key-rt_hours input').value==='18000'")
+            wait_for_hours(18000)
             confirm_study()
             wait_for("B 端初选 6204")
             root=call("DOM.getDocument")["root"]["nodeId"]
@@ -444,7 +451,7 @@ def exercise(ws, folder, url):
             call("DOM.setFileInputFiles",nodeId=node,files=[str(folder/"rotor-study.zip")])
             wait_for("联算包复算一致")
             until(no_downloads)
-            assert js("document.querySelector('.st-key-rt_hours input').value==='12000'")
+            wait_for_hours(12000)
             confirm_study()
             wait_for("B 端初选 6004")
             panel("下载与复算")
