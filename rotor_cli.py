@@ -45,10 +45,11 @@ def run(args):
     from rotor_cycle import Schedule, AdaptOptions, read_cycle, NOTE as MACHINE_NOTE
     import rotor_cycle_report as machine_report
     machine = None
-    changes11 = dict(steps=args.steps,scale=args.load_scale,level=args.machine_grid,
+    changes11 = dict(steps=args.steps,scale=args.load_scale,level=args.machine_grid,order=args.order,
                      duration=args.duration,cooling=args.cooling,hardening=args.hardening)
     adaptive = None
-    if args.adapt or args.adapt_rounds is not None or args.adapt_tol is not None or args.adapt_angle or args.adapt_sectors:
+    if (args.adapt or args.adapt_directions or args.adapt_rounds is not None or args.adapt_tol is not None
+            or args.adapt_angle or args.adapt_sectors):
         adaptive = AdaptOptions(3 if args.adapt_rounds is None else args.adapt_rounds,
                                 5. if args.adapt_tol is None else args.adapt_tol,
                                 args.adapt_angle or args.adapt_sectors is not None,args.adapt_sectors or 24)
@@ -60,11 +61,20 @@ def run(args):
             with args.cycle_json.open("rb") as src:
                 cycle = read_cycle(src.read(8193))
         cycle = replace(cycle,**{k:v for k,v in changes11.items() if v is not None})
+        if args.adapt_directions and cycle.order!=2:
+            raise ValueError("分方向复核需要二次曲面单元，请追加 --quadratic。")
+        if adaptive and adaptive.cross:
+            allowed = (12,16) if cycle.order==2 else (24,32)
+            if args.adapt_sectors and args.adapt_sectors not in allowed:
+                raise ValueError(f"当前阶次的周向复核上限可选 {allowed[0]} 或 {allowed[1]} 段。")
+            adaptive = replace(adaptive,max_sectors=args.adapt_sectors or (16 if cycle.order==2 else 24))
         print("整机瞬态输入",cycle)
+        if cycle.order==2:
+            print("采用 27 节点有理二次六面体，解析圆柱边界。较大网格可能需要数分钟。")
         if adaptive:
             print("自适应复核",adaptive,"，每轮从初装重新求解。")
         if args.machine_check:
-            print("整机对照",args.machine_check,"，每项将独立复算一次。")
+            print("整机对照",args.machine_check,"，各档将从初装独立复算。")
     overrides = dict(watts1=args.watts1,watts2=args.watts2,ambient=args.ambient,
                      goal=args.goal,rounds=args.rounds,level=args.contact_grid)
     extended = (args.advanced or args.advanced_zip or args.advanced_json or args.optimize
@@ -201,22 +211,44 @@ def run(args):
         from rotor_machine import solve
         machine = solve(study,row,case,config,options,cycle,progress=print)
         print(machine_report.summary(machine),MACHINE_NOTE)
+        if machine.order==2:
+            from rotor_hotspots import explain as local_stress
+            print(local_stress(machine))
         if args.machine_check:
             for kind in ("time","mesh"):
                 if args.machine_check in (kind,"both"):
                     check = machine_report.compare(machine,kind,progress=print)
                     print(check.message)
+                    if check.angles:
+                        from rotor_hotspots import ANGLE_HEAD
+                        print(*ANGLE_HEAD,sep="\t")
+                        for values in machine_report.pretty(check.angles):
+                            print(*values,sep="\t")
                     print(*machine_report.CHECK,sep="\t")
                     for values in machine_report.pretty(check.rows):
                         print(*values,sep="\t")
             print(machine_report.CHECK_NOTE)
         if adaptive:
-            from rotor_adaptive import adapt, HEAD
+            from rotor_adaptive import adapt,check_directions,HEAD,DIRECTIONS,WINDOW
             report = adapt(machine,adaptive,progress=print)
             print(report.summary())
             print(*HEAD,sep="\t")
             for values in machine_report.pretty(report.rows()):
                 print(*values,sep="\t")
+            if report.readings[0].window:
+                print(*WINDOW,sep="\t")
+                for values in machine_report.pretty(report.window_rows()):
+                    print(*values,sep="\t")
+            if args.adapt_directions:
+                try:
+                    report = check_directions(machine,progress=print)
+                except (ValueError,ArithmeticError) as exc:
+                    print(f"分方向复核未完成，保留常规加密结果。{exc}")
+                else:
+                    print(report.direction_note())
+                    print(*DIRECTIONS,sep="\t")
+                    for values in machine_report.pretty(report.direction_rows()):
+                        print(*values,sep="\t")
     for text in args.ask:
         reply = (machine_report.question(machine,text) or advanced_question(advanced,text)
                  or question(analysis,text) or answer(study, row, text, checks))
@@ -285,12 +317,16 @@ def main(argv=None):
     ap.add_argument("--load-scale",type=float,help="机械载荷倍率，默认 1")
     ap.add_argument("--hardening",type=float,help="等向硬化模量 MPa")
     ap.add_argument("--machine-grid",type=int,choices=(2,4),help="整机网格等级")
+    order = ap.add_mutually_exclusive_group()
+    order.add_argument("--quadratic",dest="order",action="store_const",const=2,help="27 节点二次曲面整机与局部应力集中分析")
+    order.add_argument("--linear",dest="order",action="store_const",const=1,help="按八节点一次单元复算")
     ap.add_argument("--machine-check",choices=("time","mesh","both"),help="按原历程对照半步、另一档网格或分别进行两项复算")
     ap.add_argument("--adapt",action="store_true",help="按塑性区或应力集中区自适应加密并检查收敛趋势")
     ap.add_argument("--adapt-rounds",type=int,help="最多加密 1 到 5 轮，默认 3 轮")
     ap.add_argument("--adapt-tol",type=float,help="相邻轮变化阈值 0.1 到 20，单位为百分数，默认 5")
     ap.add_argument("--adapt-angle",action="store_true",help="加密后单独增加周向分段，可能需要数分钟")
-    ap.add_argument("--adapt-sectors",type=int,choices=(24,32),help="启动周向复核并指定最多分段数，默认 24")
+    ap.add_argument("--adapt-directions",action="store_true",help="在二次网格上分别重放末轮轴向、径向加密位置")
+    ap.add_argument("--adapt-sectors",type=int,choices=(12,16,24,32),help="周向复核上限。一次可选 24、32，二次可选 12、16")
     ap.add_argument("--advanced-zip",type=Path,help="导出进阶复核 ZIP，含两个局部 VTK")
     ap.add_argument("--advanced-json",type=Path,help="载入进阶参数 advanced.json")
     ap.add_argument("--contact-grid",type=int,choices=(2,4,6),help="局部接触网格等级")

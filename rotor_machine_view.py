@@ -21,7 +21,13 @@ def clear():
 
 
 def values(c):
-    return {k:(v if k in ("level","steps") else display(v)) for k,v in asdict(c).items()}
+    return {k:(v if k in ("level","steps","order") else display(v)) for k,v in asdict(c).items()}
+
+
+def change_order():
+    clear()
+    if st.session_state.mc_order==2:
+        st.session_state.mc_level = 2
 
 
 def load_cycle():
@@ -46,14 +52,20 @@ def inputs():
     for k,v in saved.items():
         s.setdefault("mc_"+k,v)
     with st.expander("时间、摩擦与弹塑性参数",expanded=True):
+        saved["order"] = st.selectbox("整机单元类型",(1,2),key="mc_order",on_change=change_order,
+                                    format_func=lambda i:"一次 · 8 节点六面体" if i==1 else "二次 · 27 节点圆柱曲面")
+        if saved["order"]==2:
+            st.caption("二次计算从等级 2 开始。圆弧用有理二次插值，截面按面积分配载荷。"
+                       "启用局部应力集中分析，每轮可能需要数分钟。")
         cols = st.columns(2)
         for i,(k,lo,hi,label) in enumerate(PARAMS):
             saved[k] = cols[i%2].text_input(label,key="mc_"+k,max_chars=35,on_change=clear,help=f"{lo:g} 至 {hi:g}")
-        saved["level"] = cols[0].selectbox("整机网格等级",(2,4),key="mc_level",on_change=clear)
+        saved["level"] = cols[0].selectbox("整机网格等级",(2,4),key="mc_level",on_change=clear,
+                                           disabled=saved["order"]==2)
         saved["steps"] = cols[1].number_input("加载步数",min_value=2,max_value=80,step=1,key="mc_steps",on_change=clear)
         st.caption("默认前半段逐步加载，随后保载。卸载期间关闭外部热源，卸载时间为 0 时保持加载终态。"
                    "倍率只放大选中组合的径向力和扭矩，不修改原轴系选型。网格 4 的计算可能需要数分钟。")
-    return Schedule(**{k:v if k in ("level","steps") else number(v) for k,v in saved.items()})
+    return Schedule(**{k:v if k in ("level","steps","order") else number(v) for k,v in saved.items()})
 
 
 def scene(run,f):
@@ -63,10 +75,14 @@ def scene(run,f):
     inner = st.checkbox("剖开外圈查看配合面",value=True,key="mc_cut")
     from dataclasses import replace
     g = m.grid
+    if run.order==2:
+        from rotor_quadratic import linearized
+        g = linearized(g)
     mask = np.ones(len(g.cells),dtype=bool)
     if inner:
         centers = g.xyz[g.cells,1:].mean(axis=1)
-        mask = (m.regions==0)|(centers[:,0]<0)|(centers[:,1]<0)
+        parts = np.repeat(m.regions,8) if run.order==2 else m.regions
+        mask = (parts==0)|(centers[:,0]<0)|(centers[:,1]<0)
     visible = replace(g,cells=g.cells[mask])
     owner,faces = zip(*visible.triangles())
     points = g.xyz
@@ -79,7 +95,8 @@ def scene(run,f):
             val[j.inner] = val[j.outer] = f.traction[j.block,0]
     else:
         mode = "cell"
-        val = (f.vm if label=="等效应力 MPa" else 100*f.alpha)[mask][list(owner)]
+        field = f.vm if label=="等效应力 MPa" else 100*f.alpha
+        val = (np.repeat(field,8) if run.order==2 else field)[mask][list(owner)]
     x,y,z = points.T
     i,j,k = np.asarray(faces).T
     fig = go.Figure(go.Mesh3d(x=x,y=y,z=z,i=i,j=j,k=k,intensity=val,intensitymode=mode,
@@ -107,14 +124,24 @@ def scene(run,f):
                                  xaxis_title="X mm",yaxis_title="Y mm",zaxis_title="Z mm"),
                       uirevision="machine")
     _chart(fig,"mc_3d")
-    st.caption("几何按未变形尺寸显示。单元应力与塑性应变取八个积分点最大值。压力仅定义在配合节点。")
+    if run.order==2:
+        st.caption("每个曲面单元使用 27 个积分点。预览和 VTK 将每个二次单元分成八块显示，"
+                   "应力和塑性应变取父单元峰值，温度和接触压力显示节点值。")
+    else:
+        st.caption("几何按未变形尺寸显示。单元应力与塑性应变取八个积分点最大值。压力仅定义在配合节点。")
 
 
 def checks(run,lock):
     st.markdown("#### 时间步与网格对照")
-    st.caption("每项都从初装独立复算。时间步减半保留原加载与卸载时刻，网格对照只切换等级。"
-               "网格 4 可能需要数分钟。原时间滑块和三维场保持不变。")
-    choices = (("time","时间步减半"),("mesh","对照网格 4" if run.cycle.level==2 else "对照网格 2"))
+    mesh = "对照网格 4" if run.cycle.level==2 else "对照网格 2"
+    if run.order==2:
+        mesh = "周向对照 8 / 12 / 16 段"
+        st.caption("保持轴向分段和径向环带，分别求解 12、16 段二次圆弧与相连方芯，可能需要数分钟。"
+                   "此项以基准网格为起点，独立于上方自适应加密。")
+    else:
+        st.caption("每项都从初装独立复算。时间步减半保留原加载与卸载时刻，网格对照只切换等级。"
+                   "网格 4 可能需要数分钟。原时间滑块和三维场保持不变。")
+    choices = (("time","时间步减半"),("mesh",mesh))
     for col,(kind,title) in zip(st.columns(2),choices,strict=True):
         if col.button(title,key="mc_check_"+kind,disabled=kind in run.checks):
             status = st.empty()
@@ -133,12 +160,16 @@ def checks(run,lock):
                 st.warning(check.message)
             else:
                 st.write(check.message)
+            if check.angles:
+                from rotor_hotspots import ANGLE_HEAD
+                _table(ANGLE_HEAD,pretty(check.angles))
+                st.caption("各档变化相对前一档。下表比较起始和最后完成的周向网格。")
             _table(CHECK,pretty(check.rows))
         st.caption(CHECK_NOTE+" ZIP 已包含 checks.csv 与对照历程。可追问「整机精度」。")
 
 
 def adaptive_panel(run,lock):
-    from rotor_adaptive import HEAD, adapt
+    from rotor_adaptive import HEAD,WINDOW,DIRECTIONS,adapt,check_directions
     s = st.session_state
     with st.expander("自适应加密与收敛分析",expanded=True):
         st.caption("按塑性分布选择轴向区间和径向环带。没有塑性时跟踪应力集中区。"
@@ -147,8 +178,9 @@ def adaptive_panel(run,lock):
         rounds = left.number_input("最多加密轮数",min_value=1,max_value=5,value=3,key="mc_adapt_rounds")
         tol = right.number_input("相邻轮变化阈值 %",min_value=.1,max_value=20.,value=5.,step=.5,key="mc_adapt_tol")
         cross = st.checkbox("追加周向复核（建议用于塑性算例，可能需要数分钟）",key="mc_adapt_angle")
-        sectors = st.selectbox("周向复核上限",(24,32),key="mc_adapt_sectors",
-                               help="逐档增加 8 段。选择 32 段会显著增加耗时和内存。") if cross else 24
+        levels = (12,16) if run.order==2 else (24,32)
+        sectors = st.selectbox("周向复核上限",levels,key="mc_adapt_sectors",
+                               help="按当前阶次逐档细化，达到规模预算后保留已完成的结果。") if cross else 24
         options = AdaptOptions(rounds,tol,cross,sectors)
         if st.button("运行自适应加密",key="mc_adapt"):
             status = st.empty()
@@ -180,6 +212,26 @@ def adaptive_panel(run,lock):
             fig.update_layout(yaxis_title="等效应力峰值 MPa")
         _chart(fig,"mc_convergence")
         _table(HEAD,pretty(data))
+        if report.readings[0].window:
+            st.caption("以下按基准峰值单元的轴向范围对同一零件取体积平均，所有轮次的空间范围相同。")
+            _table(WINDOW,pretty(report.window_rows()))
+            if report.final and not report.directions:
+                st.caption("分方向复核将末轮的轴向和径向加密拆开，各自独立复算一次，可能需要数分钟。")
+                if st.button("分方向复核",key="mc_directions",disabled=options!=report.options):
+                    status = st.empty()
+                    try:
+                        with lock:
+                            report = check_directions(run,progress=status.info)
+                        s.pop("rt_archive",None)
+                        clear_answer()
+                    except (ValueError,ArithmeticError) as exc:
+                        st.error(f"分方向复核未完成，保留上一次加密结果。{exc}")
+                    finally:
+                        status.empty()
+            if report.directions:
+                st.write(report.direction_note())
+                _table(DIRECTIONS,pretty(report.direction_rows()))
+                st.caption("下载包包含 directions.csv，可追问「哪个方向更敏感」。")
         st.caption("变化按前一轮为基数，分母为零时留空。体积积分用无量纲应变逐积分点累加。"
                    "ZIP 增加 convergence.csv 和 adaptive.json，可追问「塑性收敛了吗」。")
         if report.final:
@@ -190,6 +242,27 @@ def adaptive_panel(run,lock):
             chosen = st.radio("查看计算结果",tuple(choices),horizontal=True,key="mc_result",on_change=clear_answer)
             return choices[chosen]
         return run
+
+
+def concentration(run,f):
+    from rotor_hotspots import HEAD,critical,explain
+    st.write(explain(run))
+    st.caption(f"下图为当前时刻 {f.time:.6g} s。各截面取轴上高斯点最大等效应力。")
+    fig = go.Figure()
+    x = [v.x for v in f.sections]
+    for key,name,color in (("peak","局部峰值","#b05222"),("nominal","截面名义值","#087c70")):
+        fig.add_scatter(x=x,y=[getattr(v,key) for v in f.sections],mode="lines+markers",
+                        marker_size=4,line_color=color,name=name)
+    spec = run.study.plan.spec
+    for center in (spec.x1,spec.x2):
+        fig.add_vrect(x0=center-spec.hub_width/2,x1=center+spec.hub_width/2,
+                      fillcolor="#769cad",opacity=.12,line_width=0)
+    fig.update_layout(xaxis_title="轴向 X mm",yaxis_title="等效应力 MPa")
+    _chart(fig,"mc_local")
+    st.caption("阴影为轮毂配合段。表中按各区域加载期间的最大应力排序，零外载算例取全历程。"
+               "外载倍率为零或名义值接近零时，比值留空。")
+    _table(HEAD,pretty((time,scale,*cut) for time,scale,cut in critical(run)))
+    st.caption("可追问「应力集中在哪」「周向收敛了吗」。下载包包含截面曲线、热点表和有理曲面节点权重。")
 
 
 def results(base,lock):
@@ -206,7 +279,13 @@ def results(base,lock):
     right.metric("最大累积塑性应变",f"{100*f.alpha.max():.5g}%")
     if yielded(run.frames[-1]):
         st.warning(metal_text(run))
-    field,contact,curve = st.tabs(("整机三维场","四处摩擦界面","温度与塑性历程"))
+    names = ["整机三维场","四处摩擦界面","温度与塑性历程"]
+    if run.order==2:
+        names.append("局部应力集中")
+    field,contact,curve,*local = st.tabs(names)
+    if local:
+        with local[0]:
+            concentration(run,f)
     with field:
         scene(run,f)
         st.write(f"载荷倍率 {f.factor:g}，A、B 支承合力分别为 "

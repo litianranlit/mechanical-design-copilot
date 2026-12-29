@@ -49,6 +49,7 @@ class Response:
     dissipation: np.ndarray
     residual: float
     iterations: int
+    stress: np.ndarray
 
 
 @dataclass
@@ -75,6 +76,7 @@ class Step:
     reactions: np.ndarray
     torque_nm: np.ndarray
     gauss_alpha: np.ndarray | None = None
+    sections: tuple = ()
 
 
 @dataclass
@@ -90,16 +92,22 @@ class Run:
     checks: dict = field(default_factory=dict)
     adaptive: object = None
 
+    @property
+    def order(self):
+        return self.cycle.order
+
 
 class Solver:
     def __init__(self,study,row,case,motion,thermal,cycle,*,refinement=Refinement()):
         self.spec = s = study.plan.spec
+        self.diameter = row.diameter
         self.motion,self.thermal,self.cycle = motion,thermal,cycle
         self.model = m = build(study,row,case,motion,thermal,cycle,refinement=refinement)
         ids = m.grid.cells
         self.nn = len(m.grid.xyz)
         self.nd = self.nn*3
-        self.dofs = (3*ids[:,:,None]+np.arange(3,dtype=np.int32)).reshape(-1,24)
+        self.width = ids.shape[1]*3
+        self.dofs = (3*ids[:,:,None]+np.arange(3,dtype=np.int32)).reshape(-1,self.width)
         self.area = np.concatenate([j.area for j in m.joints])
         self.offset = np.concatenate([np.full(len(j.area),j.offset) for j in m.joints])
         self.a = np.concatenate([j.inner for j in m.joints])
@@ -110,14 +118,18 @@ class Solver:
         self.flex = -sparse.diags(m.compliance*self.scale**2)
         self.key = sparse.csr_matrix(m.keys)
         C = elasticity(s.e_mpa,s.poisson)
-        # 每个六面体保留八个独立材料点，热容按一致质量矩阵行和集中。
-        self.shape = np.prod(1+NATURAL[None,:,:]*(NATURAL[:,None,:]/sqrt(3)),axis=2)/8
-        B,det = zip(*(strain_matrix(m.grid.xyz[ids],xi) for xi in NATURAL/sqrt(3)))
-        self.B,self.det = np.stack(B),np.stack(det)
+        # 每个积分点独立保留材料历史。热容按一致质量矩阵行和集中。
+        if cycle.order==2:
+            from rotor_quadratic import integrate
+            self.B,self.det,self.shape = integrate(m)
+        else:
+            self.shape = np.prod(1+NATURAL[None,:,:]*(NATURAL[:,None,:]/sqrt(3)),axis=2)/8
+            B,det = zip(*(strain_matrix(m.grid.xyz[ids],xi) for xi in NATURAL/sqrt(3)))
+            self.B,self.det = np.stack(B),np.stack(det)
         m.volumes = self.det
-        stiff = np.zeros((len(ids),24,24))
-        cond = np.zeros((len(ids),8,8))
-        for b,vol in zip(B,det,strict=True):
+        stiff = np.zeros((len(ids),self.width,self.width))
+        cond = np.zeros((len(ids),ids.shape[1],ids.shape[1]))
+        for b,vol in zip(self.B,self.det,strict=True):
             stiff += ((b.transpose(0,2,1)@C)@b)*vol[:,None,None]
             grad = np.stack([b[:,i,i::3] for i in range(3)],axis=1)
             cond += (grad.transpose(0,2,1)@grad)*vol[:,None,None]*(thermal.conductivity/1000)
@@ -130,7 +142,8 @@ class Solver:
             raise ArithmeticError("热容积分异常。")
 
     def nodal(self,gauss):
-        return np.bincount(self.model.grid.cells.ravel(),(gauss.T@self.shape).ravel(),minlength=self.nn)
+        local = gauss.T@self.shape if self.shape.ndim==2 else np.einsum("ge,gei->ei",gauss,self.shape)
+        return np.bincount(self.model.grid.cells.ravel(),local.ravel(),minlength=self.nn)
 
     def fresh(self):
         n = len(self.area)
@@ -141,7 +154,8 @@ class Solver:
     def materials(self,u,temp,old):
         s = self.spec
         strain = (self.B@u[self.dofs][None,:,:,None])[:,:,:,0]
-        th = self.shape@(temp[self.model.grid.cells]-self.thermal.reference).T
+        local = temp[self.model.grid.cells]-self.thermal.reference
+        th = self.shape@local.T if self.shape.ndim==2 else np.einsum("gei,ei->ge",self.shape,local)
         strain[:,:,:3] -= th[:,:,None]*(self.thermal.expansion*1.e-6)
         return metal(strain.reshape(-1,6),old.plastic,old.alpha,s.e_mpa,s.poisson,
                      s.yield_mpa,self.cycle.hardening)
@@ -151,7 +165,7 @@ class Solver:
         f = m.preload+factor*m.load
         x = guess.copy()
         denom = max(1.,np.linalg.norm(f))
-        B = self.B.reshape(-1,6,24)
+        B = self.B.reshape(-1,6,self.width)
         vol = self.det.ravel()
         motion = self.motion
         # 卸载后游离轮毂的刚体平移和倾角不唯一。只对牛顿增量正则化，
@@ -177,7 +191,7 @@ class Solver:
             t,D,slip,work = coulomb(rel,offset,old.relative[:,1:],old.traction[:,1:],
                                     motion.radial,self.cycle.tangent,motion.friction)
             internal = (stress[:,None,:]@B)[:,0,:]*vol[:,None]
-            block = internal.reshape(8,-1,24).sum(axis=0)
+            block = internal.reshape(*self.det.shape,self.width).sum(axis=0)
             r = np.bincount(self.dofs.ravel(),block.ravel(),minlength=self.nd)-f
             r += m.map.T@(t*self.area[:,None]).ravel()+self.constraints.T@lam
             if len(m.keys):
@@ -200,7 +214,7 @@ class Solver:
                 vm = equivalent(stress).reshape(self.det.shape).max(axis=0)
                 history = History(x,plastic,alpha,rel,t,temp)
                 return Response(history,vm,np.maximum(-rel[:,0]-offset,0.),slip,
-                                np.maximum(work,0)*self.area/1000,plastic_j,float(error),it)
+                                np.maximum(work,0)*self.area/1000,plastic_j,float(error),it,stress)
             if it==40:
                 break
             weighted = sparse.bsr_matrix((D*self.area[:,None,None],np.arange(len(D)),
@@ -251,12 +265,16 @@ class Solver:
         lam = h.x[self.nd:]*self.scale
         reactions = -lam[[2,3,6,7]].reshape(2,2)
         key = m.key_stiffness*(m.keys@u)/1000
-        return Step(time,factor,phase,h.temp,u.reshape(-1,3),result.vm,h.alpha.reshape(self.det.shape).max(axis=0),
+        frame = Step(time,factor,phase,h.temp,u.reshape(-1,3),result.vm,h.alpha.reshape(self.det.shape).max(axis=0),
                     result.opening,h.traction,result.slip if dt else np.zeros_like(result.slip),
                     float(result.friction.sum()) if dt else 0.,float(result.dissipation.sum()) if dt else 0.,
                     float(power.sum()*dt),float(self.capacity@(h.temp-self.thermal.ambient)),
                     float(m.convection@(h.temp-self.thermal.ambient))*dt,
                     0.,result.residual,result.iterations,outer,reactions,key)
+        if m.weights is not None:
+            from rotor_hotspots import sections
+            frame.sections = sections(m,self.spec,self.diameter,result.stress,h.alpha,loaded=factor>0)
+        return frame
 
     def run(self,progress=None,*,half_step=False):
         m = self.model
@@ -321,10 +339,13 @@ def solve(study,row,case,motion,thermal,cycle,progress=None,*,refinement=Refinem
 def rerun(run,kind,progress=None):
     """从初装状态独立复算。两种对照都使用原算例，避免同时改变两个变量。"""
     cycle = run.cycle
-    if kind=="mesh":
+    refinement = Refinement()
+    if kind=="mesh" and run.order==2:
+        refinement = Refinement(extra=1)
+    elif kind=="mesh":
         cycle = replace(cycle,level=4 if cycle.level==2 else 2)
     elif kind!="time":
         raise ValueError("请选择时间步或网格对照。")
     row = run.study.select(run.diameter)
-    solver = Solver(run.study,row,run.case,run.motion,run.thermal,cycle)
+    solver = Solver(run.study,row,run.case,run.motion,run.thermal,cycle,refinement=refinement)
     return solver.run(progress,half_step=kind=="time")

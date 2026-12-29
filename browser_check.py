@@ -41,7 +41,7 @@ def until(check, timeout=12):
 
 def exercise(ws, folder, url):
     serial = 0
-    deadline = time.monotonic() + 120
+    deadline = time.monotonic() + (250 if "--quadratic" in sys.argv else 120)
 
     def call(method, **params):
         nonlocal serial
@@ -479,6 +479,22 @@ def exercise(ws, folder, url):
                     assert "adaptive-last.vtk" in refined.namelist()
                     assert len(refined.read("convergence.csv").splitlines())>=4
                 send_turn("塑性峰值在哪","最后完成的网格未检出塑性累积",readonly=True,shaft=True)
+                if "--quadratic" in sys.argv:
+                    mouse_click(*stable_point("document.querySelector('.st-key-mc_order input')"))
+                    item = "[...document.querySelectorAll('[role=option]')].find(el=>el.innerText.includes('27 节点'))"
+                    mouse_click(*stable_point(item))
+                    wait_for("启用局部应力集中分析")
+                    until(lambda: "下载整机瞬态 ZIP" not in js("document.body.innerText"))
+                    button("计算整机瞬态")
+                    until(lambda: "下载整机瞬态 ZIP" in js("document.body.innerText"),timeout=115)
+                    tab = "[...document.querySelectorAll('[role=tab]')].find(el=>el.textContent.includes('局部应力集中'))"
+                    mouse_click(*stable_point(tab))
+                    until(lambda: js("!!document.querySelector('.st-key-mc_local .js-plotly-plot')"))
+                    send_turn("应力集中在哪","同截面名义值",readonly=True,shaft=True)
+                    with MotionZip(MotionBuffer(download("下载整机瞬态 ZIP","machine.zip"))) as curved:
+                        assert curved.testzip() is None and json.loads(curved.read("cycle.json"))["order"]==2
+                        assert len(json.loads(curved.read("geometry.json"))["cells"][0])==27
+                        assert "hotspots.csv" in curved.namelist() and "sections.csv" in curved.namelist()
             panel("下载与复算")
             spec=gear_example()
             cfg=example_settings(spec)

@@ -113,6 +113,28 @@ def test_machine_result_reset(rotor_page):
     assert not page.get("download_button")
 
 
+def test_quadratic_result_reset(rotor_page):
+    pytest.importorskip("scipy")
+    from rotor_view import PAGES
+    page = rotor_page
+    page.radio(key="rt_panel").set_value(PAGES[7]).run()
+    page.selectbox(key="mc_level").set_value(4).run()
+    page.selectbox(key="mc_order").set_value(2).run()
+    assert page.selectbox(key="mc_level").value==2 and page.selectbox(key="mc_level").disabled
+    page.number_input(key="mc_steps").set_value(2).run()
+    page.text_input(key="mc_cooling").set_value("0").run()
+    page.button(key="mc_run").click().run(timeout=120)
+    assert not page.exception and not page.error
+    assert page.session_state.rt_machine.order==2
+    page.chat_input(key="ax_message").set_value("应力集中在哪").run()
+    assert "同截面" in page.session_state.ax_feedback
+    page.checkbox(key="mc_edges").check().run()
+    assert not page.exception and page.session_state.rt_archive
+    page.selectbox(key="mc_order").set_value(1).run()
+    assert "rt_machine" not in page.session_state and "rt_archive" not in page.session_state
+    assert not page.exception and not page.get("download_button")
+
+
 def test_adaptive_result_reset(rotor_page):
     pytest.importorskip("scipy")
     from rotor_view import PAGES

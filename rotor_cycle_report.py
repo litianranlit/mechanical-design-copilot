@@ -42,16 +42,25 @@ class Comparison:
     history: tuple
     message: str
     changed_yield: bool
+    angles: tuple = ()
+    middle: tuple = ()
 
 
 def compare(run,kind,progress=None):
     from rotor_machine import rerun
     if kind in run.checks:
         return run.checks[kind]
-    other = rerun(run,kind,progress)
+    angles,middle,note = (),(),""
+    if kind=="mesh" and run.order==2:
+        from rotor_hotspots import angle_study
+        angles,other,middle,note = angle_study(run,progress)
+    else:
+        other = rerun(run,kind,progress)
     coarse,fine = run.frames,other
     if kind=="time":
         label = f"时间步 {len(coarse)-1} → {len(fine)-1} 步（网格 {run.cycle.level}）"
+    elif angles:
+        label = f"二次圆弧 8 → {angles[-1][0]} 段（{len(coarse)-1} 步）"
     else:
         if run.cycle.level==4:
             coarse,fine = fine,coarse
@@ -79,7 +88,7 @@ def compare(run,kind,progress=None):
     relative = f"（相对变化 {change:+.4g}%）" if change is not None else ""
     message = (f"{label}，最高温度变化 {temperature[3]:+.5g} °C，"
                f"最大累积塑性应变从 {p:.5g}% 变为 {q:.5g}%{relative}。"+status)
-    result = Comparison(label,rows,tuple(_rows(other)),message,changed)
+    result = Comparison(label,rows,tuple(_rows(other)),message+note,changed,angles,tuple(_rows(middle)))
     run.checks[kind] = result
     return result
 
@@ -139,12 +148,47 @@ def friction_text(run):
 
 
 def summary(run):
-    return (f"Ø{run.diameter:g} mm，组合 {run.case}，整机轴系 {len(run.model.grid.cells)} 个单元，"
+    method = "27 节点有理二次六面体。" if run.order==2 else ""
+    return (method+f"Ø{run.diameter:g} mm，组合 {run.case}，整机轴系 {len(run.model.grid.cells)} 个单元，"
             f"{len(run.frames)-1} 个时间步。"+heat_text(run)+friction_text(run)+metal_text(run))
 
 
 def question(run,text,*,view=None):
     q = compact_query(text).strip("。?!")
+    if q in ("分方向复核","哪个方向更敏感","轴向还是径向"):
+        if not run or not run.adaptive:
+            return "请在二次网格完成自适应加密和分方向复核，或使用 --quadratic --adapt-directions。"
+        report = run.adaptive
+        note = report.direction_note()
+        if not report.directions:
+            return note
+        base = report.readings[0]
+        a,r = report.directions
+        if any(v.strain<=1.e-12 for v in (base,a,r)):
+            return note+"至少一组未检出塑性，不能用相对变化比较塑性敏感性。"
+        if len({v.part for v in (base,a,r)})>1:
+            return note+"峰值所在零件发生切换，请先比较同一零件的固定段平均值。"
+        dx,dr = (100*(v.strain/base.strain-1) for v in (a,r))
+        which = ("两个方向的峰值变化幅度接近。" if abs(abs(dx)-abs(dr))<.01 else
+                 f"本轮塑性峰值对{'轴向' if abs(dx)>abs(dr) else '径向'}加密更敏感。")
+        return note+f"仅轴向变化 {dx:+.4g}%，仅径向变化 {dr:+.4g}%。"+which
+    if q in ("应力集中","局部应力","应力集中在哪","应力集中在哪里","应力集中系数","局部应力集中","危险截面"):
+        if run is None or run.order!=2:
+            return "请在整机瞬态选择二次曲面单元，或在命令行追加 --quadratic。"
+        from rotor_hotspots import explain
+        return explain(selected(run,view))
+    if q in ("周向收敛了吗","圆柱曲面","二次单元收敛了吗"):
+        if run and run.order==2 and "mesh" in run.checks:
+            return run.checks["mesh"].message
+        if run and run.order==2 and run.adaptive and run.adaptive.options.cross:
+            return run.adaptive.summary()
+        return "请选择二次曲面单元并运行周向对照，或使用 --quadratic --machine-check mesh。"
+    if q=="塑性峰值在哪" and run and run.order==2 and not run.adaptive:
+        from rotor_adaptive import measure
+        value = measure(run)
+        if value.strain<=1.e-12:
+            return "当前二次网格未检出塑性累积。"
+        return f"二次网格峰值位于{value.part}，X 约 {value.location[0]:.6g} mm，最大累积塑性应变 {value.strain*100:.6g}%。"
     if q in ("收敛了吗","塑性收敛了吗","自适应加密","自适应网格","网格收敛了吗","收敛性分析","塑性峰值在哪","周向复核"):
         if run is None or run.adaptive is None:
             return "请在「整机瞬态」先运行自适应加密，或使用 --adapt。周向复核可加 --adapt-angle。"
@@ -170,9 +214,9 @@ def question(run,text,*,view=None):
         return "请先在「整机瞬态」计算当前装配，或在命令行使用 --machine。"
     prefix = "基准网格。" if run.adaptive else ""
     if run.adaptive and view in ("加密末轮","周向复核"):
-        selected = run.adaptive.final if view=="加密末轮" else run.adaptive.angular_run
-        if selected:
-            run,prefix = selected,view+"。"
+        choice = selected(run,view)
+        if choice is not run:
+            run,prefix = choice,view+"。"
     if q in ("哪里滑移","整机摩擦"):
         return prefix+friction_text(run)
     if q in ("摩擦发热","瞬态温度","最高温度"):
@@ -182,15 +226,27 @@ def question(run,text,*,view=None):
     return prefix+metal_text(run)
 
 
+def selected(run,view):
+    if run.adaptive and view=="加密末轮" and run.adaptive.final:
+        return run.adaptive.final
+    if run.adaptive and view=="周向复核" and run.adaptive.angular_run:
+        return run.adaptive.angular_run
+    return run
+
+
 def vtk(run,frame):
     import numpy as np
     m = run.model
-    n,k = len(m.grid.xyz),len(m.grid.cells)
+    grid = m.grid
+    if run.order==2:
+        from rotor_quadratic import linearized
+        grid = linearized(grid)
+    n,k = len(grid.xyz),len(grid.cells)
     out = StringIO()
     out.write(f"# vtk DataFile Version 3.0\nMachine t={frame.time:.9g} s\nASCII\nDATASET UNSTRUCTURED_GRID\nPOINTS {n} double\n")
     np.savetxt(out,m.grid.xyz,"%.10g")
     out.write(f"CELLS {k} {9*k}\n")
-    np.savetxt(out,m.grid.cells,"8 "+" ".join(["%d"]*8))
+    np.savetxt(out,grid.cells,"8 "+" ".join(["%d"]*8))
     out.write(f"CELL_TYPES {k}\n"+"12\n"*k)
     def scalar(name,v):
         out.write(f"SCALARS {name} double\nLOOKUP_TABLE default\n")
@@ -204,21 +260,32 @@ def vtk(run,frame):
             data[j.inner] = data[j.outer] = values[j.block]
         scalar(label,data)
     out.write(f"CELL_DATA {k}\n")
-    scalar("part_id",m.regions)
-    scalar("gauss_max_vm_MPa",frame.vm)
-    scalar("gauss_max_PEEQ",frame.alpha)
+    if run.order==2:
+        scalar("quadratic_parent",np.repeat(np.arange(len(m.regions)),8))
+    for key,values in (("part_id",m.regions),("gauss_max_vm_MPa",frame.vm),("gauss_max_PEEQ",frame.alpha)):
+        scalar(key,np.repeat(values,8) if run.order==2 else values)
     return out.getvalue().encode("ascii")
 
 
 def adaptive_files(report,files):
-    from rotor_adaptive import HEAD
+    from rotor_adaptive import HEAD,WINDOW,DIRECTIONS
     sections = ["<h2>自适应加密与收敛趋势</h2>",f"<p>{escape(report.summary())}</p>",
                 _table(HEAD,pretty(report.rows())),
                 "<p>峰值应变为最大累积等效塑性应变。变化按相邻两轮计算，分母为零时留空。"
                 "应变体积积分使用无量纲应变和各积分点体积。周向复核保留末轮分段，逐档和前一档比较。</p>"]
     files["convergence.csv"] = _csv(HEAD,report.rows())
+    if report.readings[0].window:
+        files["fixed-window.csv"] = _csv(WINDOW,report.window_rows())
+        sections.extend(("<h2>固定轴向区间</h2><p>取基准峰值单元所在的整段同一零件，"
+                         "各轮用同一组轴向边界，按高斯点体积平均。平均值不参与峰值达标判定。</p>",
+                         _table(WINDOW,pretty(report.window_rows()))))
     config = report.options
     flags = f"--adapt --adapt-rounds {config.rounds} --adapt-tol {config.tolerance}"
+    if report.directions:
+        flags += " --adapt-directions"
+        files["directions.csv"] = _csv(DIRECTIONS,report.direction_rows())
+        sections.extend(("<h2>分方向复核</h2>",f"<p>{escape(report.direction_note())}</p>",
+                         _table(DIRECTIONS,pretty(report.direction_rows()))))
     if config.cross:
         flags += " --adapt-angle"
         if config.max_sectors!=24:
@@ -228,10 +295,12 @@ def adaptive_files(report,files):
     data = dict(rounds=config.rounds,tolerance_percent=config.tolerance,cross=config.cross,
                 sweep_stable=report.stable,cross_within_tolerance=report.cross_ok if report.cross else None,
                 stop=report.reason,cross_error=report.cross_error,
-                checked_sectors=[4*report.final.cycle.level+8*(i+1) for i in range(len(report.cross))],
+                checked_sectors=[report.sectors(i+1) for i in range(len(report.cross))],
                 plans=[dict(planes_mm=p.planes,radial_fractions=p.layers) for p in report.plans])
     if config.max_sectors!=24:
         data["max_sectors"] = config.max_sectors
+    if report.directions:
+        data["direction_check"] = True
     files["adaptive.json"] = json.dumps(data,indent=2,ensure_ascii=False,allow_nan=False).encode("utf-8")
     if report.final:
         last = report.final
@@ -245,6 +314,22 @@ def adaptive_files(report,files):
         files["angular-history.csv"] = _csv(HISTORY,history(angular))
         sections.append("<p>angular-last.vtk 和 angular-history.csv 对应最后完成的周向复核。</p>")
     return sections
+
+
+def high_order_files(run,files,prefix=""):
+    from rotor_hotspots import HEAD,critical,explain,rows
+    from rotor_quadratic import NODES
+    model = run.model
+    data = dict(coordinates_mm=model.grid.xyz.tolist(),weights=model.weights.tolist(),
+                natural_nodes=NODES.tolist(),cells=model.grid.cells.tolist(),part_id=model.regions.tolist())
+    files[prefix+"geometry.json"] = json.dumps(data,separators=(",",":"),allow_nan=False).encode("ascii")
+    files[prefix+"sections.csv"] = _csv(HEAD,rows(run))
+    top = [(time,factor,*cut) for time,factor,cut in critical(run)]
+    files[prefix+"hotspots.csv"] = _csv(HEAD,top)
+    return ["<h2>轴上局部应力集中</h2>",f"<p>{escape(explain(run))}</p>",_table(HEAD,pretty(top)),
+            "<p>geometry.json 包含二次节点、权重、自然坐标与从零开始的连接编号。"
+            "VTK 按每个二次单元八个子六面体显示，场量保留父单元积分点峰值。"
+            "各时刻的轴向截面见 sections.csv。命令行可用 --quadratic 重新计算。</p>"]
 
 
 def package(run):
@@ -275,8 +360,11 @@ def package(run):
             '<h2>时间历程</h2>',_table(HISTORY,pretty(history(run))),
             f'<h2>峰值应力时刻的四处界面 · {peak.time:g} s</h2>',_table(JOINT,pretty(joints(run,peak))),
             '<h2>加载与材料输入</h2>',_table(("参数","取值"),((title,getattr(run.cycle,key)) for key,_,_,title in PARAMS)),
-            '<p>peak.vtk 对应应力峰值时刻，last.vtk 对应末步。场量按单元内八个高斯点最大值输出。'
+            '<p>peak.vtk 对应应力峰值时刻，last.vtk 对应末步。场量按单元内'
+            +('二十七' if run.order==2 else '八')+'个高斯点最大值输出。'
             '复算时使用四份 JSON 输入，详见 docs/machine.md。</p>']
+    if run.order==2:
+        text.extend(high_order_files(run,files))
     if run.checks:
         sections = ["<h2>时间步与网格对照</h2>",f"<p>{CHECK_NOTE}</p>"]
         data = []
@@ -284,10 +372,20 @@ def package(run):
             sections.extend((f"<p>{escape(check.message)}</p>",_table(CHECK,pretty(check.rows))))
             data.extend((check.label,*row) for row in check.rows)
             files[kind+"-history.csv"] = _csv(HISTORY,check.history)
+            if check.angles:
+                from rotor_hotspots import ANGLE_HEAD
+                sections.append(_table(ANGLE_HEAD,pretty(check.angles)))
+                files["circumference.csv"] = _csv(ANGLE_HEAD,check.angles)
+                if check.middle:
+                    files["mesh12-history.csv"] = _csv(HISTORY,check.middle)
         files["checks.csv"] = _csv(("对照",*CHECK),data)
         text.extend(sections)
     if run.adaptive:
         text.extend(adaptive_files(run.adaptive,files))
+        if run.order==2:
+            for item,prefix in ((run.adaptive.final,"adaptive-"),(run.adaptive.angular_run,"angular-")):
+                if item:
+                    high_order_files(item,files,prefix)
     text.append("</html>")
     files["machine.html"] = "".join(text).encode("utf-8")
     b = BytesIO()

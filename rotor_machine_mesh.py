@@ -45,6 +45,8 @@ class Machine:
     labels: tuple
     radial: np.ndarray
     volumes: np.ndarray | None = None
+    weights: np.ndarray | None = None
+    gauss_xyz: np.ndarray | None = None
 
 
 def mapping(joints,nodes):
@@ -64,6 +66,7 @@ def mapping(joints,nodes):
 
 
 def build(study,row,case,motion,thermal,cycle,*,refinement=Refinement()):
+    order = cycle.order
     _,clamps = contacts(study,row,case,motion)
     if any(c.compression<=0 for c in clamps):
         raise ValueError("端面失去夹紧。请先恢复两端夹紧再进行整机复核。")
@@ -76,7 +79,7 @@ def build(study,row,case,motion,thermal,cycle,*,refinement=Refinement()):
     od = study.settings.layout.hub_od
     if not 1.005<=od/D<=4 or not .1<=w/D<=8:
         raise ValueError("请核对轮毂壁厚、外径和宽径比。")
-    if type(refinement.extra) is not int or refinement.extra not in (0,2,4,6) or n+refinement.extra>8:
+    if type(refinement.extra) is not int or refinement.extra not in (0,1,2,4,6) or n+refinement.extra>8:
         raise ValueError("周向复核最多 32 段。")
     angular = n+refinement.extra
     ring = 4*angular
@@ -93,7 +96,7 @@ def build(study,row,case,motion,thermal,cycle,*,refinement=Refinement()):
         layers[band].add(ratio)
     layers = [sorted(v) for v in layers]
     section,quad,(small,core) = _section(d,D,angular,fractions=layers[:2])
-    # 在旧截面节点施加等效载荷、平键和支承，防止加密改变离散载荷。
+    # 一次单元在旧截面节点施加载荷、平键和支承。二次单元在整个截面上积分。
     retained = [True]*(angular+1)**2
     for band in (0,1):
         for v in layers[band][1:]:
@@ -201,6 +204,18 @@ def build(study,row,case,motion,thermal,cycle,*,refinement=Refinement()):
         raise ValueError("加密超过 10000 单元或 11500 节点的本机预算，请减少加密轮数。")
     if len(grid.cells)>12500 or count>15000:
         raise ValueError("整机网格超出当前计算规模，请降低网格等级。")
+    nodal_weights = None
+    if order==2:
+        from rotor_quadratic import enrich,patch,section as high_section
+        grid,nodal_weights,shared = enrich(grid,np.asarray(radial),ring)
+        count = len(grid.xyz)
+        start = 0
+        for joint in joints:
+            joint.inner,joint.area = patch(joint.inner.reshape(-1,ring),grid,shared,joint.radius)
+            joint.outer,_ = patch(joint.outer.reshape(-1,ring),grid,shared,joint.radius)
+            joint.normal = grid.xyz[joint.inner,1:]/joint.radius
+            joint.block = slice(start,start+len(joint.area))
+            start += len(joint.area)
     for joint in joints:
         if not np.allclose(grid.xyz[joint.inner],grid.xyz[joint.outer],atol=1e-9):
             raise ArithmeticError("装配接触面位置不匹配。")
@@ -214,8 +229,12 @@ def build(study,row,case,motion,thermal,cycle,*,refinement=Refinement()):
         raise ValueError("无平键且摩擦为零，无法传递扭矩。")
     for j,((x,width,bore,outer),stack,joint) in enumerate(zip(groups,sleeves,joints,strict=True)):
         mid = mids[j]
-        collar = coupling(grid,stack[mid][sleeve_mask[j]])
-        center = coupling(grid,original(shaft[mid]))
+        if order==2:
+            collar = high_section(grid,nodal_weights,stack[mid])
+            center = high_section(grid,nodal_weights,shaft[mid])
+        else:
+            collar = coupling(grid,stack[mid][sleeve_mask[j]])
+            center = coupling(grid,original(shaft[mid]))
         diff = collar-center
         # 轴向定位，内圈周向锁定。径向位移由接触与两端支承共同决定。
         A.append(diff[0])
@@ -225,8 +244,11 @@ def build(study,row,case,motion,thermal,cycle,*,refinement=Refinement()):
             A.extend((diff[3]*bore,collar[1],collar[2]))
             compliance.extend((0.,1/k if k else 0.,1/k if k else 0.))
             for sign,xx in ((1,min(stack)),(-1,max(stack))):
-                end_ids = stack[xx][sleeve_mask[j]]
-                preload[3*end_ids] += sign*clamps[j].compression/len(end_ids)
+                if order==2:
+                    preload += sign*clamps[j].compression*high_section(grid,nodal_weights,stack[xx])[0]
+                else:
+                    end_ids = stack[xx][sleeve_mask[j]]
+                    preload[3*end_ids] += sign*clamps[j].compression/len(end_ids)
         else:
             load += collar.T @ ([0,fy,fz,torque] if j==2 else [0,gy,gz,-torque])
             if s.key:
@@ -235,17 +257,24 @@ def build(study,row,case,motion,thermal,cycle,*,refinement=Refinement()):
                 stiffness.append(G*s.key.length*s.key.width/s.key.height*(D/2)**2)
         skin = np.concatenate([stack[xx][-ring:] for xx in bands[j]])
         area = joint.area*outer/bore
+        if order==2:
+            skin,area = patch(skin.reshape(-1,ring),grid,shared,outer/2)
         conv[skin] = area*(thermal.film if j>=2 else thermal.transfer)/1e6
         if j>=2:
             watts[skin] = (thermal.watts1 if j==2 else thermal.watts2)*area/area.sum()
     # 未覆盖的轴身外圆对流。轮毂带和隔圈覆盖区域绝热或由配合面导热。
     for a,b in zip(stations,stations[1:]):
         if a>=e and b<=s.span-e and not any(t[0]<=a and b<=t[-1] for t in bands[2:]):
-            for xx in (a,b):
-                conv[shaft[xx][-ring:]] += pi*D*(b-a)/(2*ring)*thermal.film/1e6
-    anchor = coupling(grid,original(shaft[mids[0]]))
+            if order==2:
+                skin,area = patch(np.array([shaft[xx][-ring:] for xx in (a,b)]),grid,shared,D/2)
+                conv[skin] += area*thermal.film/1e6
+            else:
+                for xx in (a,b):
+                    conv[shaft[xx][-ring:]] += pi*D*(b-a)/(2*ring)*thermal.film/1e6
+    anchor = (high_section(grid,nodal_weights,shaft[mids[0]]) if order==2
+              else coupling(grid,original(shaft[mids[0]])))
     A.extend((anchor[0],d*anchor[3]))
     compliance.extend((0.,0.))
     return Machine(grid,np.asarray(regions),tuple(joints),mapping(joints,count),np.array(A),
                    np.array(compliance),np.array(keys).reshape(-1,3*count),np.array(stiffness),
-                   preload,load,watts,conv,tuple(labels),np.asarray(radial))
+                   preload,load,watts,conv,tuple(labels),np.asarray(radial),weights=nodal_weights)

@@ -35,8 +35,8 @@ class AdaptOptions:
         _within(self.tolerance,.1,20,"相邻轮变化阈值 %")
         if type(self.cross) is not bool:
             raise ValueError("周向复核开关无效。")
-        if type(self.max_sectors) is not int or self.max_sectors not in (24,32):
-            raise ValueError("周向复核上限可选 24 或 32 段。")
+        if type(self.max_sectors) is not int or self.max_sectors not in (12,16,24,32):
+            raise ValueError("周向复核上限可选 12、16、24 或 32 段。")
 
 
 @dataclass(frozen=True)
@@ -51,6 +51,7 @@ class Schedule:
     conversion: float = .9
     steps: int = 6
     level: int = 2
+    order: int = 1
 
     def __post_init__(self):
         for key,lo,hi,name in PARAMS:
@@ -59,6 +60,10 @@ class Schedule:
             raise ValueError("加载步数应为 2 至 80 的整数。")
         if type(self.level) is not int or self.level not in (2,4):
             raise ValueError("整机接触网格等级可选 2、4。")
+        if type(self.order) is not int or self.order not in (1,2):
+            raise ValueError("整机单元阶次可选 1 或 2。")
+        if self.order==2 and self.level!=2:
+            raise ValueError("二次单元请从整机网格等级 2 开始，可另行自适应加密。")
 
     def timeline(self, *, half_step=False):
         # 在原来的折点之间插入半步。重算步数会移动奇数步的卸载终点。
@@ -82,7 +87,10 @@ class Schedule:
 
 
 def encode_cycle(cfg):
-    return json.dumps(asdict(cfg),indent=2,allow_nan=False).encode("ascii")
+    values = asdict(cfg)
+    if cfg.order==1:
+        del values["order"]  # 保持已有八节点复算包逐字节兼容
+    return json.dumps(values,indent=2,allow_nan=False).encode("ascii")
 
 
 def read_cycle(raw):
@@ -90,7 +98,7 @@ def read_cycle(raw):
         if type(raw) is not bytes or len(raw)>8192:
             raise ValueError
         obj = json.loads(raw.decode("utf-8-sig"),object_pairs_hook=_fields)
-        if type(obj) is not dict or set(obj)!=set(asdict(Schedule())):
+        if type(obj) is not dict or (set(obj)|{"order"})!=set(asdict(Schedule())):
             raise ValueError
         return Schedule(**obj)
     except (ValueError,TypeError,RecursionError,OverflowError):
