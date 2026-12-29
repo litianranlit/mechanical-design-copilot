@@ -43,7 +43,17 @@ class Schedule:
         if type(self.level) is not int or self.level not in (2,4):
             raise ValueError("整机接触网格等级可选 2、4。")
 
-    def timeline(self):
+    def timeline(self, *, half_step=False):
+        # 在原来的折点之间插入半步。重算步数会移动奇数步的卸载终点。
+        previous = 0.
+        for dt,factor,hot in self._increments():
+            if half_step:
+                dt *= .5
+                yield dt,(previous+factor)*.5,hot
+            yield dt,factor,hot
+            previous = factor
+
+    def _increments(self):
         ramp = max(1,self.steps//2)
         for i in range(1,self.steps+1):
             yield self.duration/self.steps,self.scale*min(i/ramp,1),True

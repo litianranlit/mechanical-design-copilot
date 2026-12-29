@@ -47,7 +47,8 @@ def run(args):
     machine = None
     changes11 = dict(steps=args.steps,scale=args.load_scale,level=args.machine_grid,
                      duration=args.duration,cooling=args.cooling,hardening=args.hardening)
-    transient = args.machine or args.machine_zip or args.cycle_json or any(v is not None for v in changes11.values())
+    transient = (args.machine or args.machine_zip or args.machine_check or args.cycle_json
+                 or any(v is not None for v in changes11.values()))
     if transient:
         cycle = Schedule()
         if args.cycle_json:
@@ -55,6 +56,8 @@ def run(args):
                 cycle = read_cycle(src.read(8193))
         cycle = replace(cycle,**{k:v for k,v in changes11.items() if v is not None})
         print("整机瞬态输入",cycle)
+        if args.machine_check:
+            print("整机对照",args.machine_check,"，每项将独立复算一次。")
     overrides = dict(watts1=args.watts1,watts2=args.watts2,ambient=args.ambient,
                      goal=args.goal,rounds=args.rounds,level=args.contact_grid)
     extended = (args.advanced or args.advanced_zip or args.advanced_json or args.optimize
@@ -191,6 +194,15 @@ def run(args):
         from rotor_machine import solve
         machine = solve(study,row,case,config,options,cycle,progress=print)
         print(machine_report.summary(machine),MACHINE_NOTE)
+        if args.machine_check:
+            for kind in ("time","mesh"):
+                if args.machine_check in (kind,"both"):
+                    check = machine_report.compare(machine,kind,progress=print)
+                    print(check.message)
+                    print(*machine_report.CHECK,sep="\t")
+                    for values in machine_report.pretty(check.rows):
+                        print(*values,sep="\t")
+            print(machine_report.CHECK_NOTE)
     for text in args.ask:
         reply = (machine_report.question(machine,text) or advanced_question(advanced,text)
                  or question(analysis,text) or answer(study, row, text, checks))
@@ -259,6 +271,7 @@ def main(argv=None):
     ap.add_argument("--load-scale",type=float,help="机械载荷倍率，默认 1")
     ap.add_argument("--hardening",type=float,help="等向硬化模量 MPa")
     ap.add_argument("--machine-grid",type=int,choices=(2,4),help="整机网格等级")
+    ap.add_argument("--machine-check",choices=("time","mesh","both"),help="按原历程对照半步、另一档网格或分别进行两项复算")
     ap.add_argument("--advanced-zip",type=Path,help="导出进阶复核 ZIP，含两个局部 VTK")
     ap.add_argument("--advanced-json",type=Path,help="载入进阶参数 advanced.json")
     ap.add_argument("--contact-grid",type=int,choices=(2,4,6),help="局部接触网格等级")

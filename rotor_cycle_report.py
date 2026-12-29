@@ -1,4 +1,5 @@
 """整机瞬态记录、复算输入与场文件。基础导入不加载稀疏求解器。"""
+from dataclasses import dataclass
 from html import escape
 from io import BytesIO, StringIO
 from math import atan2, degrees
@@ -18,10 +19,75 @@ JOINT = ("界面","峰压 MPa","受压 %","切应力 MPa","滑移点","最大滑
 
 
 def history(run):
-    for f in run.frames:
+    return _rows(run.frames)
+
+
+def _rows(frames):
+    for f in frames:
         yield (f.time,f.phase,f.factor,f.temp.max(),f.traction[:,0].max(),f.vm.max(),100*f.alpha.max(),
                1000*f.slip.max(),f.friction_j,f.plastic_j,f.external_j,f.storage_j,f.rejected_j,
                f.balance,f.residual,f.couplings)
+
+
+CHECK = ("指标","粗档","细档","细档减粗档","相对变化 %")
+CHECK_NOTE = ("两档对照不能证明收敛。峰值各取全程最大值。温度只列温差，应变差以百分点表示。"
+              "相对变化以粗档为基准，粗档为零时留空。时间对照保留原载荷折点，网格对照保留原时间步。")
+
+
+@dataclass(frozen=True)
+class Comparison:
+    label: str
+    rows: tuple
+    history: tuple
+    message: str
+    changed_yield: bool
+
+
+def compare(run,kind,progress=None):
+    from rotor_machine import rerun
+    if kind in run.checks:
+        return run.checks[kind]
+    other = rerun(run,kind,progress)
+    coarse,fine = run.frames,other
+    if kind=="time":
+        label = f"时间步 {len(coarse)-1} → {len(fine)-1} 步（网格 {run.cycle.level}）"
+    else:
+        if run.cycle.level==4:
+            coarse,fine = fine,coarse
+        label = f"网格 2 → 4（{len(coarse)-1} 步）"
+
+    def delta(title,measure,relative=True):
+        a,b = measure(coarse),measure(fine)
+        return title,a,b,b-a,100*(b-a)/a if relative and a else None
+
+    temperature = delta("最高温度 °C",lambda fs:max(f.temp.max() for f in fs),relative=False)
+    strain = delta("最大累积塑性应变 %",lambda fs:100*fs[-1].alpha.max())
+    rows = (
+        temperature,
+        delta("末步最高温度 °C",lambda fs:fs[-1].temp.max(),relative=False),
+        delta("等效应力峰值 MPa",lambda fs:max(f.vm.max() for f in fs)),
+        delta("接触峰压 MPa",lambda fs:max(f.traction[:,0].max() for f in fs)),
+        strain,
+        delta("累计摩擦热 J",lambda fs:sum(f.friction_j for f in fs)),
+        delta("累计塑性转热 J",lambda fs:sum(f.plastic_j for f in fs)),
+    )
+    changed = yielded(coarse[-1])!=yielded(fine[-1])
+    status = ("两档屈服判断不同，请进一步细化复核。" if changed else
+              "两档均出现塑性累积。" if yielded(fine[-1]) else "两档均未检出塑性累积。")
+    _,p,q,_,change = strain
+    relative = f"（相对变化 {change:+.4g}%）" if change is not None else ""
+    message = (f"{label}，最高温度变化 {temperature[3]:+.5g} °C，"
+               f"最大累积塑性应变从 {p:.5g}% 变为 {q:.5g}%{relative}。"+status)
+    result = Comparison(label,rows,tuple(_rows(other)),message,changed)
+    run.checks[kind] = result
+    return result
+
+
+def comparisons(run):
+    # 固定展示和文件顺序，与点击顺序无关。
+    for kind in ("time","mesh"):
+        if kind in run.checks:
+            yield kind,run.checks[kind]
 
 
 def joints(run,f):
@@ -49,11 +115,15 @@ def heat_text(run):
             f"塑性转热 {sum(f.plastic_j for f in run.frames):.6g} J。")
 
 
+def yielded(frame):
+    return bool(frame.alpha.max()>1.e-12)
+
+
 def metal_text(run):
     last = run.frames[-1]
     peak = max(f.vm.max() for f in run.frames)
     result = f"峰值等效应力 {peak:.6g} MPa，初始屈服强度 {run.study.plan.spec.yield_mpa:g} MPa。"
-    if last.alpha.max()>1.e-12:
+    if yielded(last):
         return result+f"发生塑性变形，末步最大累积等效塑性应变 {100*last.alpha.max():.6g}%。卸载后仍保留材料历史。"
     return result+"本次离散载荷历程未检出塑性累积，仍需复核网格和实际材料曲线。"
 
@@ -74,6 +144,12 @@ def summary(run):
 
 def question(run,text):
     q = compact_query(text).strip("。?!")
+    if q in ("整机精度","整机收敛了吗","整机对照","时间步对照","网格对照"):
+        kind = {"时间步对照":"time","网格对照":"mesh"}.get(q)
+        found = [v.message for k,v in comparisons(run) if kind is None or k==kind] if run else []
+        if not found:
+            return "请在「整机瞬态」计算后选择相应对照，或使用 --machine-check "+(kind or "both")+"。"
+        return "".join(found)+CHECK_NOTE
     if q not in ("整机分析","整机摩擦","哪里滑移","摩擦发热","瞬态温度","最高温度","有没有屈服","弹塑性","塑性变形","残余塑性"):
         return None
     if run is None:
@@ -144,7 +220,17 @@ def package(run):
             f'<h2>峰值应力时刻的四处界面 · {peak.time:g} s</h2>',_table(JOINT,pretty(joints(run,peak))),
             '<h2>加载与材料输入</h2>',_table(("参数","取值"),((title,getattr(run.cycle,key)) for key,_,_,title in PARAMS)),
             '<p>peak.vtk 对应应力峰值时刻，last.vtk 对应末步。场量按单元内八个高斯点最大值输出。'
-            '复算时使用四份 JSON 输入，详见 docs/machine.md。</p></html>']
+            '复算时使用四份 JSON 输入，详见 docs/machine.md。</p>']
+    if run.checks:
+        sections = ["<h2>时间步与网格对照</h2>",f"<p>{CHECK_NOTE}</p>"]
+        data = []
+        for kind,check in comparisons(run):
+            sections.extend((f"<p>{escape(check.message)}</p>",_table(CHECK,pretty(check.rows))))
+            data.extend((check.label,*row) for row in check.rows)
+            files[kind+"-history.csv"] = _csv(HISTORY,check.history)
+        files["checks.csv"] = _csv(("对照",*CHECK),data)
+        text.extend(sections)
+    text.append("</html>")
     files["machine.html"] = "".join(text).encode("utf-8")
     b = BytesIO()
     with ZipFile(b,"w") as z:

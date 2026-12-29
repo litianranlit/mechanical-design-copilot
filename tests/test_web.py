@@ -96,11 +96,21 @@ def test_machine_result_reset(rotor_page):
     page.text_input(key="mc_scale").set_value("4").run()
     page.button(key="mc_run").click().run(timeout=60)
     assert not page.exception and not page.error
+    frames = page.session_state.rt_machine.frames
+    assert page.select_slider(key="mc_time").value==max(range(len(frames)),key=lambda i:frames[i].vm.max())
+    original = page.session_state.rt_archive
     page.select_slider(key="mc_time").set_value(9).run()
+    page.button(key="mc_check_time").click().run(timeout=60)
+    assert not page.exception and not page.error
+    assert page.select_slider(key="mc_time").value==9
+    assert page.session_state.rt_archive!=original and "time" in page.session_state.rt_machine.checks
+    page.chat_input(key="ax_message").set_value("整机精度").run()
+    assert "不能证明收敛" in page.session_state.ax_feedback
     page.chat_input(key="ax_message").set_value("有没有屈服").run()
     assert "发生塑性变形" in page.session_state.ax_feedback
     page.selectbox(key="rt_case").set_value(3).run()
-    assert "rt_machine" not in page.session_state and not page.get("download_button")
+    assert "rt_machine" not in page.session_state and "rt_archive" not in page.session_state
+    assert not page.get("download_button")
 
 
 def test_rotor_grid_and_undo(rotor_page):

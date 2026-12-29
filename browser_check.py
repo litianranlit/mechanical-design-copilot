@@ -465,6 +465,13 @@ def exercise(ws, folder, url):
                     assert transient.testzip() is None and len(transient.namelist())==11
                     assert b"gauss_max_PEEQ" in transient.read("peak.vtk")
                 send_turn("有没有屈服","未检出塑性累积",readonly=True,shaft=True)
+                button("时间步减半")
+                until(lambda: "ZIP 已包含 checks.csv" in js("document.body.innerText"),timeout=90)
+                with MotionZip(MotionBuffer(download("下载整机瞬态 ZIP","machine.zip"))) as checked:
+                    assert checked.testzip() is None and len(checked.namelist())==13
+                    assert len(checked.read("time-history.csv").splitlines())==20
+                    assert len(checked.read("checks.csv").splitlines())==8
+                send_turn("整机精度","两档均未检出塑性累积",readonly=True,shaft=True)
             panel("下载与复算")
             spec=gear_example()
             cfg=example_settings(spec)

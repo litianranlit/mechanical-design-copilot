@@ -8,7 +8,7 @@ import pytest
 
 from rotor import assess,example_settings
 from rotor_cycle import Schedule,encode_cycle,read_cycle
-from rotor_cycle_report import package,joints,question
+from rotor_cycle_report import package,joints,question,compare
 from rotor_contact import Setup
 from rotor_options import Options
 from rotor_cli import main
@@ -43,6 +43,20 @@ def test_cycle_settings():
     times = list(cfg.timeline())
     assert len(times)==9 and times[-1][1]==0 and sum(x[0] for x in times)==90
     assert main(["--machine","--steps","3"])==0
+
+
+@pytest.mark.parametrize("c",[Schedule(),Schedule(steps=5,cooling=19),Schedule(steps=3,cooling=0),
+                              Schedule(duration=.01,cooling=86400,steps=80,scale=0)])
+def test_half_step_preserves_load_path(c):
+    refined = list(c.timeline(half_step=True))
+    base = list(c.timeline())
+    assert len(refined)==2*len(base)
+    last = 0.
+    for (dt,factor,hot),left,right in zip(base,refined[::2],refined[1::2],strict=True):
+        assert left==(dt/2,(last+factor)/2,hot)
+        assert right==(dt/2,factor,hot)
+        last = factor
+    assert sum(dt for dt,_,hot in refined if hot)==pytest.approx(c.duration)
 
 
 def test_radial_return(engine):
@@ -116,6 +130,48 @@ def test_overload_and_archive(engine):
         assert b"gauss_max_PEEQ" in z.read("last.vtk")
 
 
+def test_time_check_preserves_results(engine):
+    a = engine(Schedule(scale=4))
+    original = package(a)
+    assert "--machine-check time" in question(a,"时间步对照")
+    check = compare(a,"time")
+    assert compare(a,"time") is check
+    assert "不能证明收敛" in question(a,"整机收敛了吗？")
+    assert "--machine-check mesh" in question(a,"网格对照")
+    assert not check.changed_yield
+    assert check.rows[0][-1] is None
+    assert check.rows[0][3]==pytest.approx(.10185,abs=.0001)
+    assert check.rows[4][4]==pytest.approx(.04623,abs=.0001)
+    assert len(check.history)==19
+    assert sum(x[10] for x in check.history)==pytest.approx(4800)
+    for f,row in zip(a.frames,check.history[::2],strict=True):
+        assert (f.time,f.phase,f.factor)==row[:3]
+    with ZipFile(BytesIO(original)) as before,ZipFile(BytesIO(package(a))) as after:
+        assert set(after.namelist())-set(before.namelist())=={"checks.csv","time-history.csv"}
+        for name in before.namelist():
+            if name!="machine.html":
+                assert before.read(name)==after.read(name)
+        assert check.message in after.read("machine.html").decode()
+        assert len(after.read("checks.csv").splitlines())==8
+
+
+def test_mesh_check_direction_and_failure(engine,monkeypatch):
+    import rotor_machine
+    a = engine(Schedule(steps=2,cooling=0))
+    with pytest.raises(ValueError):
+        compare(a,"unknown")
+    assert not a.checks
+    # 从网格 4 发起对照时也始终从粗到细列出，并检查跨越屈服时的警告。
+    b = replace(a,checks={},cycle=replace(a.cycle,level=4),frames=(*a.frames[:-1],
+                replace(a.frames[-1],alpha=np.array([.001]))))
+    monkeypatch.setattr(rotor_machine,"rerun",lambda *_:a.frames)
+    check = compare(b,"mesh")
+    assert check.changed_yield and "屈服判断不同" in check.message
+    assert check.rows[4][1:]==(0,.1,.1,None)
+    assert check.rows[-1][-1] is None
+    assert not a.checks
+
+
 @pytest.mark.parametrize("fit",[-20,0])
 def test_clearance_unload(engine,fit):
     a = engine(m=Setup(fit_um=fit))
@@ -136,3 +192,8 @@ def test_cli(engine,tmp_path):
     assert main([*args,"--confirm","--motion-zip",str(dest)])==2
     assert main([*args,"--confirm","--ask","哪里滑移"])==0
     assert main([*args,"--confirm"])==2
+    checked = tmp_path/"时间.zip"
+    assert main(["--machine-check","time","--steps","2","--cooling","0","--confirm",
+                 "--ask","时间步对照","--machine-zip",str(checked)])==0
+    with ZipFile(checked) as z:
+        assert len(z.read("time-history.csv").splitlines())==6

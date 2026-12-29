@@ -7,6 +7,7 @@ import streamlit as st
 
 from rotor_cycle import Schedule, PARAMS, NOTE, read_cycle
 from rotor_cycle_report import HISTORY, JOINT, history, joints, pretty, package, heat_text, metal_text, friction_text
+from rotor_cycle_report import CHECK, CHECK_NOTE, compare, comparisons, yielded
 from rotor_advanced_view import settings
 from rotor_dynamic_view import _inputs, _chart
 from shaft_request import number
@@ -91,15 +92,44 @@ def scene(run,f):
     st.caption("几何按未变形尺寸显示。单元应力与塑性应变取八个积分点最大值。压力仅定义在配合节点。")
 
 
-def results(run):
+def checks(run,lock):
+    st.markdown("#### 时间步与网格对照")
+    st.caption("每项都从初装独立复算。时间步减半保留原加载与卸载时刻，网格对照只切换等级。"
+               "网格 4 可能需要数分钟。原时间滑块和三维场保持不变。")
+    choices = (("time","时间步减半"),("mesh","对照网格 4" if run.cycle.level==2 else "对照网格 2"))
+    for col,(kind,title) in zip(st.columns(2),choices,strict=True):
+        if col.button(title,key="mc_check_"+kind,disabled=kind in run.checks):
+            status = st.empty()
+            try:
+                with lock:
+                    compare(run,kind,progress=status.info)
+                st.session_state.pop("rt_archive",None)
+                clear_answer()
+            except (ValueError,ArithmeticError) as exc:
+                st.error(f"{title}未完成，保留原计算结果。{exc}")
+            finally:
+                status.empty()
+    if run.checks:
+        for _,check in comparisons(run):
+            if check.changed_yield:
+                st.warning(check.message)
+            else:
+                st.write(check.message)
+            _table(CHECK,pretty(check.rows))
+        st.caption(CHECK_NOTE+" ZIP 已包含 checks.csv 与对照历程。可追问「整机精度」。")
+
+
+def results(run,lock):
     s = st.session_state
-    f = run.frames[st.select_slider("时间步",options=list(range(len(run.frames))),key="mc_time",
+    peak = max(range(len(run.frames)),key=lambda i:run.frames[i].vm.max())
+    f = run.frames[st.select_slider("时间步",options=list(range(len(run.frames))),value=peak,key="mc_time",
                                  format_func=lambda i:f"{run.frames[i].time:.6g} s · {run.frames[i].phase}")]
+    st.caption(f"下方三项只显示选中时刻。全程应力峰值出现在 {run.frames[peak].time:.6g} s。")
     left,mid,right = st.columns(3)
     left.metric("最高温度",f"{f.temp.max():.5g} °C")
     mid.metric("等效应力峰值",f"{f.vm.max():.5g} MPa")
     right.metric("最大累积塑性应变",f"{100*f.alpha.max():.5g}%")
-    if run.frames[-1].alpha.max()>1.e-12:
+    if yielded(run.frames[-1]):
         st.warning(metal_text(run))
     field,contact,curve = st.tabs(("整机三维场","四处摩擦界面","温度与塑性历程"))
     with field:
@@ -123,6 +153,7 @@ def results(run):
             fig.add_vline(x=run.cycle.duration,line_dash="dash")
         _chart(fig,"mc_history")
         _table(HISTORY,pretty(history(run)))
+    checks(run,lock)
     if "rt_archive" not in s:
         s.rt_archive = package(run)
     st.download_button("下载整机瞬态 ZIP",s.rt_archive,"machine.zip","application/zip",on_click="ignore")
@@ -160,4 +191,4 @@ def panel(study,row,case,lock):
         finally:
             status.empty()
     if run:
-        results(run)
+        results(run,lock)

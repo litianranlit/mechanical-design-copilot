@@ -1,5 +1,5 @@
 """整机轴系。三维增量接触、材料返回映射、瞬态导热与步内热力迭代。"""
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from math import sqrt
 
 import numpy as np
@@ -85,6 +85,7 @@ class Run:
     cycle: object
     model: object
     frames: tuple
+    checks: dict = field(default_factory=dict)
 
 
 class Solver:
@@ -253,7 +254,7 @@ class Solver:
                     float(m.convection@(h.temp-self.thermal.ambient))*dt,
                     0.,result.residual,result.iterations,outer,reactions,key)
 
-    def run(self,progress=None):
+    def run(self,progress=None,*,half_step=False):
         m = self.model
         old = self.fresh()
         if progress:
@@ -262,7 +263,7 @@ class Solver:
         old = result.history
         steps = [self.frame(result,0.,0.,"初装",0.,m.watts,0)]
         time = 0.
-        for i,(dt,factor,hot) in enumerate(self.cycle.timeline(),1):
+        for i,(dt,factor,hot) in enumerate(self.cycle.timeline(half_step=half_step),1):
             phase = "加载与加热" if hot else "卸载与散热"
             time += dt
             if progress:
@@ -310,3 +311,15 @@ def solve(study,row,case,motion,thermal,cycle,progress=None):
     model = Solver(study,row,case,motion,thermal,cycle)
     frames = model.run(progress)
     return Run(study,row.diameter,case,motion,thermal,cycle,model.model,frames)
+
+
+def rerun(run,kind,progress=None):
+    """从初装状态独立复算。两种对照都使用原算例，避免同时改变两个变量。"""
+    cycle = run.cycle
+    if kind=="mesh":
+        cycle = replace(cycle,level=4 if cycle.level==2 else 2)
+    elif kind!="time":
+        raise ValueError("请选择时间步或网格对照。")
+    row = run.study.select(run.diameter)
+    solver = Solver(run.study,row,run.case,run.motion,run.thermal,cycle)
+    return solver.run(progress,half_step=kind=="time")
