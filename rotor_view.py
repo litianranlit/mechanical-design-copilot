@@ -128,7 +128,7 @@ def command(spec, text):
         from rotor_motion import question
         from rotor_advanced import question as advanced_question
         from rotor_cycle_report import question as machine_question
-        result = (machine_question(state.get("rt_machine"),text) or
+        result = (machine_question(state.get("rt_machine"),text,view=state.get("mc_result")) or
                   advanced_question(state.get("rt_advanced"),text) or question(state.get("rt_motion"),text)
                   or answer(study, study.select(state.rt_view), text, checks))
         if result:

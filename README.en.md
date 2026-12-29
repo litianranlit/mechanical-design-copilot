@@ -1,5 +1,7 @@
 # Mechanical Design Copilot · Cantilevers and stepped shafts
 
+The [adaptive assembly study](docs/adaptive.md) selects axial intervals and radial layers from the computed plastic strain field. Run `.\run.cmd rotor --confirm --load-scale 4 --adapt-angle --machine-zip adaptive.zip` to reproduce the [24-sector study](docs/adaptive.zip). Use `--adapt-sectors 32` for an additional circumferential check. From 24 to 32 sectors the peak strain changed by 5.97% and its volume integral by 14.11%. Both remain above the default 5% threshold.
+
 The [transient assembly study](docs/machine.md) connects the stepped shaft, two hubs and both supports in one 3D system with friction, heat feedback and J2 plasticity. Run `.\run.cmd rotor --confirm --machine-zip machine.zip` with the simulation dependencies installed. The [overload example](docs/machine.zip) is for numerical study only. Keys and bearing internals are idealized.
 
 Add `--machine-check time` to halve each time interval along the original load path. Use `--machine-check mesh` to compare grid levels 2 and 4, or `--machine-check both` for two independent reruns. The ZIP includes a comparison table and the additional histories. In the fourfold load example, peak accumulated plastic strain dropped by 44.6% on the finer grid. Two resolutions alone cannot establish convergence.

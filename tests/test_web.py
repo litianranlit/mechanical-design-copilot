@@ -113,6 +113,36 @@ def test_machine_result_reset(rotor_page):
     assert not page.get("download_button")
 
 
+def test_adaptive_result_reset(rotor_page):
+    pytest.importorskip("scipy")
+    from rotor_view import PAGES
+    from zipfile import ZipFile
+    from io import BytesIO
+    page = rotor_page
+    page.radio(key="rt_panel").set_value(PAGES[7]).run()
+    page.text_input(key="mc_scale").set_value("4").run()
+    page.button(key="mc_run").click().run(timeout=60)
+    page.number_input(key="mc_adapt_rounds").set_value(1).run()
+    page.button(key="mc_adapt").click().run(timeout=60)
+    assert not page.exception and not page.error
+    with ZipFile(BytesIO(page.session_state.rt_archive)) as z:
+        assert "convergence.csv" in z.namelist()
+    page.radio(key="mc_result").set_value("加密末轮").run()
+    page.select_slider(key="mc_time").set_value(9).run()
+    page.radio(key="mc_field").set_value("累积塑性应变 %").run()
+    page.checkbox(key="mc_edges").check().run()
+    assert not page.exception and any("峰值积分点位于阶梯轴" in x.value for x in page.caption)
+    page.chat_input(key="ax_message").set_value("有没有屈服").run()
+    assert "加密末轮" in page.session_state.ax_feedback
+    page.chat_input(key="ax_message").set_value("塑性收敛了吗").run()
+    assert "未连续两轮" in page.session_state.ax_feedback
+    page.number_input(key="mc_adapt_tol").set_value(7.).run()
+    assert any("上次结果" in x.value for x in page.info)
+    page.text_input(key="mc_scale").set_value("1").run()
+    assert "rt_machine" not in page.session_state and "rt_archive" not in page.session_state
+    assert not page.exception and not page.get("download_button")
+
+
 def test_rotor_grid_and_undo(rotor_page):
     page = rotor_page
     page.button(key="rt_refine").click().run()

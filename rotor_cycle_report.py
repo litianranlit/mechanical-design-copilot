@@ -1,5 +1,6 @@
 """整机瞬态记录、复算输入与场文件。基础导入不加载稀疏求解器。"""
 from dataclasses import dataclass
+import json
 from html import escape
 from io import BytesIO, StringIO
 from math import atan2, degrees
@@ -142,9 +143,22 @@ def summary(run):
             f"{len(run.frames)-1} 个时间步。"+heat_text(run)+friction_text(run)+metal_text(run))
 
 
-def question(run,text):
+def question(run,text,*,view=None):
     q = compact_query(text).strip("。?!")
+    if q in ("收敛了吗","塑性收敛了吗","自适应加密","自适应网格","网格收敛了吗","收敛性分析","塑性峰值在哪","周向复核"):
+        if run is None or run.adaptive is None:
+            return "请在「整机瞬态」先运行自适应加密，或使用 --adapt。周向复核可加 --adapt-angle。"
+        if q=="塑性峰值在哪":
+            value = (run.adaptive.cross or run.adaptive.readings)[-1]
+            if value.strain<=1.e-12:
+                return "最后完成的网格未检出塑性累积。"
+            x,y,z = value.location
+            return (f"最后完成的网格中，{value.part}的塑性峰值为 {100*value.strain:.6g}%，"
+                    f"积分点坐标 X、Y、Z 分别为 {x:.6g}、{y:.6g}、{z:.6g} mm。位置随网格变化。")
+        return run.adaptive.summary()
     if q in ("整机精度","整机收敛了吗","整机对照","时间步对照","网格对照"):
+        if run and run.adaptive and q in ("整机精度","整机收敛了吗"):
+            return run.adaptive.summary()
         kind = {"时间步对照":"time","网格对照":"mesh"}.get(q)
         found = [v.message for k,v in comparisons(run) if kind is None or k==kind] if run else []
         if not found:
@@ -154,13 +168,18 @@ def question(run,text):
         return None
     if run is None:
         return "请先在「整机瞬态」计算当前装配，或在命令行使用 --machine。"
+    prefix = "基准网格。" if run.adaptive else ""
+    if run.adaptive and view in ("加密末轮","周向复核"):
+        selected = run.adaptive.final if view=="加密末轮" else run.adaptive.angular_run
+        if selected:
+            run,prefix = selected,view+"。"
     if q in ("哪里滑移","整机摩擦"):
-        return friction_text(run)
+        return prefix+friction_text(run)
     if q in ("摩擦发热","瞬态温度","最高温度"):
-        return heat_text(run)
+        return prefix+heat_text(run)
     if q=="整机分析":
-        return summary(run)
-    return metal_text(run)
+        return prefix+summary(run)
+    return prefix+metal_text(run)
 
 
 def vtk(run,frame):
@@ -189,6 +208,43 @@ def vtk(run,frame):
     scalar("gauss_max_vm_MPa",frame.vm)
     scalar("gauss_max_PEEQ",frame.alpha)
     return out.getvalue().encode("ascii")
+
+
+def adaptive_files(report,files):
+    from rotor_adaptive import HEAD
+    sections = ["<h2>自适应加密与收敛趋势</h2>",f"<p>{escape(report.summary())}</p>",
+                _table(HEAD,pretty(report.rows())),
+                "<p>峰值应变为最大累积等效塑性应变。变化按相邻两轮计算，分母为零时留空。"
+                "应变体积积分使用无量纲应变和各积分点体积。周向复核保留末轮分段，逐档和前一档比较。</p>"]
+    files["convergence.csv"] = _csv(HEAD,report.rows())
+    config = report.options
+    flags = f"--adapt --adapt-rounds {config.rounds} --adapt-tol {config.tolerance}"
+    if config.cross:
+        flags += " --adapt-angle"
+        if config.max_sectors!=24:
+            flags += f" --adapt-sectors {config.max_sectors}"
+    sections.append(f"<p>复算请载入四份 JSON 输入，并追加 <code>{flags}</code>。"
+                    "加密方案和停止原因见 adaptive.json。</p>")
+    data = dict(rounds=config.rounds,tolerance_percent=config.tolerance,cross=config.cross,
+                sweep_stable=report.stable,cross_within_tolerance=report.cross_ok if report.cross else None,
+                stop=report.reason,cross_error=report.cross_error,
+                checked_sectors=[4*report.final.cycle.level+8*(i+1) for i in range(len(report.cross))],
+                plans=[dict(planes_mm=p.planes,radial_fractions=p.layers) for p in report.plans])
+    if config.max_sectors!=24:
+        data["max_sectors"] = config.max_sectors
+    files["adaptive.json"] = json.dumps(data,indent=2,ensure_ascii=False,allow_nan=False).encode("utf-8")
+    if report.final:
+        last = report.final
+        files["adaptive-last.vtk"] = vtk(last,last.frames[-1])
+        files["adaptive-history.csv"] = _csv(HISTORY,history(last))
+        sections.append("<p>adaptive-last.vtk 和 adaptive-history.csv 对应末轮加密的场与历程。"
+                        "本页原时间历程、peak.vtk 和 last.vtk 仍对应基准计算。</p>")
+    if report.angular_run:
+        angular = report.angular_run
+        files["angular-last.vtk"] = vtk(angular,angular.frames[-1])
+        files["angular-history.csv"] = _csv(HISTORY,history(angular))
+        sections.append("<p>angular-last.vtk 和 angular-history.csv 对应最后完成的周向复核。</p>")
+    return sections
 
 
 def package(run):
@@ -230,6 +286,8 @@ def package(run):
             files[kind+"-history.csv"] = _csv(HISTORY,check.history)
         files["checks.csv"] = _csv(("对照",*CHECK),data)
         text.extend(sections)
+    if run.adaptive:
+        text.extend(adaptive_files(run.adaptive,files))
     text.append("</html>")
     files["machine.html"] = "".join(text).encode("utf-8")
     b = BytesIO()

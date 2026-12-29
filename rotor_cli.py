@@ -42,12 +42,17 @@ def run(args):
     from rotor_advanced import package as advanced_package
     from rotor_options import Options, read_options, NOTE as ADVANCED_NOTE
     advanced = None
-    from rotor_cycle import Schedule, read_cycle, NOTE as MACHINE_NOTE
+    from rotor_cycle import Schedule, AdaptOptions, read_cycle, NOTE as MACHINE_NOTE
     import rotor_cycle_report as machine_report
     machine = None
     changes11 = dict(steps=args.steps,scale=args.load_scale,level=args.machine_grid,
                      duration=args.duration,cooling=args.cooling,hardening=args.hardening)
-    transient = (args.machine or args.machine_zip or args.machine_check or args.cycle_json
+    adaptive = None
+    if args.adapt or args.adapt_rounds is not None or args.adapt_tol is not None or args.adapt_angle or args.adapt_sectors:
+        adaptive = AdaptOptions(3 if args.adapt_rounds is None else args.adapt_rounds,
+                                5. if args.adapt_tol is None else args.adapt_tol,
+                                args.adapt_angle or args.adapt_sectors is not None,args.adapt_sectors or 24)
+    transient = (args.machine or args.machine_zip or args.machine_check or args.cycle_json or adaptive
                  or any(v is not None for v in changes11.values()))
     if transient:
         cycle = Schedule()
@@ -56,6 +61,8 @@ def run(args):
                 cycle = read_cycle(src.read(8193))
         cycle = replace(cycle,**{k:v for k,v in changes11.items() if v is not None})
         print("整机瞬态输入",cycle)
+        if adaptive:
+            print("自适应复核",adaptive,"，每轮从初装重新求解。")
         if args.machine_check:
             print("整机对照",args.machine_check,"，每项将独立复算一次。")
     overrides = dict(watts1=args.watts1,watts2=args.watts2,ambient=args.ambient,
@@ -203,6 +210,13 @@ def run(args):
                     for values in machine_report.pretty(check.rows):
                         print(*values,sep="\t")
             print(machine_report.CHECK_NOTE)
+        if adaptive:
+            from rotor_adaptive import adapt, HEAD
+            report = adapt(machine,adaptive,progress=print)
+            print(report.summary())
+            print(*HEAD,sep="\t")
+            for values in machine_report.pretty(report.rows()):
+                print(*values,sep="\t")
     for text in args.ask:
         reply = (machine_report.question(machine,text) or advanced_question(advanced,text)
                  or question(analysis,text) or answer(study, row, text, checks))
@@ -272,6 +286,11 @@ def main(argv=None):
     ap.add_argument("--hardening",type=float,help="等向硬化模量 MPa")
     ap.add_argument("--machine-grid",type=int,choices=(2,4),help="整机网格等级")
     ap.add_argument("--machine-check",choices=("time","mesh","both"),help="按原历程对照半步、另一档网格或分别进行两项复算")
+    ap.add_argument("--adapt",action="store_true",help="按塑性区或应力集中区自适应加密并检查收敛趋势")
+    ap.add_argument("--adapt-rounds",type=int,help="最多加密 1 到 5 轮，默认 3 轮")
+    ap.add_argument("--adapt-tol",type=float,help="相邻轮变化阈值 0.1 到 20，单位为百分数，默认 5")
+    ap.add_argument("--adapt-angle",action="store_true",help="加密后单独增加周向分段，可能需要数分钟")
+    ap.add_argument("--adapt-sectors",type=int,choices=(24,32),help="启动周向复核并指定最多分段数，默认 24")
     ap.add_argument("--advanced-zip",type=Path,help="导出进阶复核 ZIP，含两个局部 VTK")
     ap.add_argument("--advanced-json",type=Path,help="载入进阶参数 advanced.json")
     ap.add_argument("--contact-grid",type=int,choices=(2,4,6),help="局部接触网格等级")

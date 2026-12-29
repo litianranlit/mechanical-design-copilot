@@ -23,6 +23,23 @@ NOTE = ("仅供整机轴系教学复核。阶梯轴、双轮毂和两端支承�
 
 
 @dataclass(frozen=True)
+class AdaptOptions:
+    rounds: int = 3
+    tolerance: float = 5.
+    cross: bool = False
+    max_sectors: int = 24
+
+    def __post_init__(self):
+        if type(self.rounds) is not int or not 1<=self.rounds<=5:
+            raise ValueError("自适应加密轮数应为 1 至 5 的整数。")
+        _within(self.tolerance,.1,20,"相邻轮变化阈值 %")
+        if type(self.cross) is not bool:
+            raise ValueError("周向复核开关无效。")
+        if type(self.max_sectors) is not int or self.max_sectors not in (24,32):
+            raise ValueError("周向复核上限可选 24 或 32 段。")
+
+
+@dataclass(frozen=True)
 class Schedule:
     duration: float = 60
     cooling: float = 30

@@ -7,7 +7,7 @@ from scipy import sparse
 from scipy.sparse.linalg import splu
 
 from rotor_laws import metal, coulomb
-from rotor_machine_mesh import build
+from rotor_machine_mesh import build, Refinement
 from rotor_solid import elasticity, equivalent, strain_matrix, NATURAL
 
 
@@ -20,7 +20,8 @@ def scatter(local,dofs,size):
 
 def sparse_solve(matrix,rhs):
     try:
-        value = splu(matrix.tocsc(),permc_spec="MMD_AT_PLUS_A").solve(rhs)
+        order = "COLAMD" if matrix.shape[0]>=5000 else "MMD_AT_PLUS_A"
+        value = splu(matrix.tocsc(),permc_spec=order).solve(rhs)
     except RuntimeError as exc:
         raise ArithmeticError("整机切线矩阵奇异。请检查游离部件、支承或传扭能力。") from exc
     if not np.isfinite(value).all():
@@ -73,6 +74,7 @@ class Step:
     couplings: int
     reactions: np.ndarray
     torque_nm: np.ndarray
+    gauss_alpha: np.ndarray | None = None
 
 
 @dataclass
@@ -86,13 +88,14 @@ class Run:
     model: object
     frames: tuple
     checks: dict = field(default_factory=dict)
+    adaptive: object = None
 
 
 class Solver:
-    def __init__(self,study,row,case,motion,thermal,cycle):
+    def __init__(self,study,row,case,motion,thermal,cycle,*,refinement=Refinement()):
         self.spec = s = study.plan.spec
         self.motion,self.thermal,self.cycle = motion,thermal,cycle
-        self.model = m = build(study,row,case,motion,thermal,cycle)
+        self.model = m = build(study,row,case,motion,thermal,cycle,refinement=refinement)
         ids = m.grid.cells
         self.nn = len(m.grid.xyz)
         self.nd = self.nn*3
@@ -111,6 +114,7 @@ class Solver:
         self.shape = np.prod(1+NATURAL[None,:,:]*(NATURAL[:,None,:]/sqrt(3)),axis=2)/8
         B,det = zip(*(strain_matrix(m.grid.xyz[ids],xi) for xi in NATURAL/sqrt(3)))
         self.B,self.det = np.stack(B),np.stack(det)
+        m.volumes = self.det
         stiff = np.zeros((len(ids),24,24))
         cond = np.zeros((len(ids),8,8))
         for b,vol in zip(B,det,strict=True):
@@ -304,11 +308,12 @@ class Solver:
             current.balance = float(balance)
             steps.append(current)
             old = h
+        steps[-1].gauss_alpha = old.alpha.reshape(self.det.shape)
         return tuple(steps)
 
 
-def solve(study,row,case,motion,thermal,cycle,progress=None):
-    model = Solver(study,row,case,motion,thermal,cycle)
+def solve(study,row,case,motion,thermal,cycle,progress=None,*,refinement=Refinement()):
+    model = Solver(study,row,case,motion,thermal,cycle,refinement=refinement)
     frames = model.run(progress)
     return Run(study,row.diameter,case,motion,thermal,cycle,model.model,frames)
 

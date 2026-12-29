@@ -43,7 +43,7 @@ class Mesh:
         return tuple(skin.values())
 
 
-def _section(d, D, n):
+def _section(d, D, n, *, fractions=None):
     # 中央正方形和圆环共用边界节点。轴肩的两侧复用整个小端网格。
     if D/d > 4 or D/d < 1.005:
         raise ValueError("三维网格要求轴身与轴颈直径比在 1.005 至 4 之间。")
@@ -60,10 +60,13 @@ def _section(d, D, n):
     angle = np.arange(4*n)*pi/(2*n)-3*pi/4
     unit = np.column_stack((np.cos(angle), np.sin(angle)))
     inner = np.array(points)[ring]
-    for a, b, steps in ((inner, unit*d/2, n//2), (unit*d/2, unit*D/2, ceil(n*(D/d-1)/2))):
-        for j in range(1, steps+1):
+    if fractions is None:
+        size = ceil(n*(D/d-1)/2)
+        fractions = (np.arange(n//2+1)/(n//2),np.arange(size+1)/size)
+    for a,b,layers in ((inner,unit*d/2,fractions[0]),(unit*d/2,unit*D/2,fractions[1])):
+        for fraction in layers[1:]:
             outer = list(range(len(points), len(points)+len(ring)))
-            points.extend(a+(b-a)*(j/steps))
+            points.extend(a+(b-a)*fraction)
             for i in range(len(ring)):
                 k = (i+1) % len(ring)
                 quads.append((ring[i], outer[i], outer[k], ring[k]))

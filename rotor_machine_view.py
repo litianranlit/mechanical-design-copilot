@@ -5,7 +5,7 @@ from importlib.util import find_spec
 import plotly.graph_objects as go
 import streamlit as st
 
-from rotor_cycle import Schedule, PARAMS, NOTE, read_cycle
+from rotor_cycle import Schedule, AdaptOptions, PARAMS, NOTE, read_cycle
 from rotor_cycle_report import HISTORY, JOINT, history, joints, pretty, package, heat_text, metal_text, friction_text
 from rotor_cycle_report import CHECK, CHECK_NOTE, compare, comparisons, yielded
 from rotor_advanced_view import settings
@@ -67,7 +67,8 @@ def scene(run,f):
     if inner:
         centers = g.xyz[g.cells,1:].mean(axis=1)
         mask = (m.regions==0)|(centers[:,0]<0)|(centers[:,1]<0)
-    owner,faces = zip(*replace(g,cells=g.cells[mask]).triangles())
+    visible = replace(g,cells=g.cells[mask])
+    owner,faces = zip(*visible.triangles())
     points = g.xyz
     mode = "vertex"
     if label=="温度 °C":
@@ -85,6 +86,23 @@ def scene(run,f):
                         colorscale="Turbo",flatshading=True,lighting=dict(ambient=.8,diffuse=.45,specular=.03),
                         colorbar=dict(title=label,thickness=12),cmin=0 if label!="温度 °C" else None,
                         cmax=max(1e-9,float(max(val))) if label!="温度 °C" else None))
+    if st.checkbox("显示六面体网格边线",key="mc_edges"):
+        edges = set()
+        for _,face in visible.surface():
+            for a,b in zip(face,face[1:]+face[:1]):
+                edges.add((min(a,b),max(a,b)))
+        lines = np.full((len(edges),3,3),np.nan)
+        lines[:,:2] = points[np.asarray(sorted(edges))]
+        ex,ey,ez = lines.reshape(-1,3).T
+        fig.add_scatter3d(x=ex,y=ey,z=ez,mode="lines",line=dict(width=1,color="#153740"),
+                          opacity=.5,hoverinfo="skip",showlegend=False)
+    if label=="累积塑性应变 %" and f is run.frames[-1] and yielded(f):
+        from rotor_adaptive import measure
+        hot = measure(run)
+        hx,hy,hz = hot.location
+        fig.add_scatter3d(x=[hx],y=[hy],z=[hz],mode="markers",marker=dict(color="#131929",size=5),
+                          name="峰值积分点",showlegend=False)
+        st.caption(f"峰值积分点位于{hot.part}，X、Y、Z 分别为 {hx:.5g}、{hy:.5g}、{hz:.5g} mm。")
     fig.update_layout(scene=dict(aspectmode="data",camera_eye=dict(x=.92,y=2,z=1.25),
                                  xaxis_title="X mm",yaxis_title="Y mm",zaxis_title="Z mm"),
                       uirevision="machine")
@@ -119,12 +137,69 @@ def checks(run,lock):
         st.caption(CHECK_NOTE+" ZIP 已包含 checks.csv 与对照历程。可追问「整机精度」。")
 
 
-def results(run,lock):
+def adaptive_panel(run,lock):
+    from rotor_adaptive import HEAD, adapt
     s = st.session_state
+    with st.expander("自适应加密与收敛分析",expanded=True):
+        st.caption("按塑性分布选择轴向区间和径向环带。没有塑性时跟踪应力集中区。"
+                   "每轮从初装重新求解，连续两轮达标后提前停止。")
+        left,right = st.columns(2)
+        rounds = left.number_input("最多加密轮数",min_value=1,max_value=5,value=3,key="mc_adapt_rounds")
+        tol = right.number_input("相邻轮变化阈值 %",min_value=.1,max_value=20.,value=5.,step=.5,key="mc_adapt_tol")
+        cross = st.checkbox("追加周向复核（建议用于塑性算例，可能需要数分钟）",key="mc_adapt_angle")
+        sectors = st.selectbox("周向复核上限",(24,32),key="mc_adapt_sectors",
+                               help="逐档增加 8 段。选择 32 段会显著增加耗时和内存。") if cross else 24
+        options = AdaptOptions(rounds,tol,cross,sectors)
+        if st.button("运行自适应加密",key="mc_adapt"):
+            status = st.empty()
+            try:
+                with lock:
+                    adapt(run,options,progress=status.info)
+                s.pop("rt_archive",None)
+                clear_answer()
+            finally:
+                status.empty()
+        report = run.adaptive
+        if not report:
+            return run
+        if options!=report.options:
+            st.info("复核设置已改变。当前图表与下载仍为上次结果，请重新运行以更新。")
+        st.write(report.summary())
+        if not report.stable or (report.options.cross and not report.cross_ok):
+            st.warning("请检查各轮变化和停止原因，当前结果不宜用于定型。")
+        data = list(report.rows())
+        fig = go.Figure()
+        x = [f"第 {i} 轮" if isinstance(i,int) else i for i,*_ in data]
+        if any(row[3] for row in data):
+            fig.add_scatter(x=x,y=[v[3] for v in data],mode="lines+markers",name="峰值应变 %",line_color="#b05222")
+            fig.add_scatter(x=x,y=[v[5] for v in data],mode="lines+markers",name="应变体积积分 mm³",
+                            yaxis="y2",line_color="#087c70")
+            fig.update_layout(yaxis_title="峰值应变 %",yaxis2=dict(title="积分 mm³",overlaying="y",side="right"))
+        else:
+            fig.add_scatter(x=x,y=[v[8] for v in data],mode="lines+markers",name="应力峰值 MPa")
+            fig.update_layout(yaxis_title="等效应力峰值 MPa")
+        _chart(fig,"mc_convergence")
+        _table(HEAD,pretty(data))
+        st.caption("变化按前一轮为基数，分母为零时留空。体积积分用无量纲应变逐积分点累加。"
+                   "ZIP 增加 convergence.csv 和 adaptive.json，可追问「塑性收敛了吗」。")
+        if report.final:
+            st.caption("加密末轮场文件为 adaptive-last.vtk。原时间步与网格对照均以基准计算为准。")
+            choices = {"基准":run,"加密末轮":report.final}
+            if report.angular_run:
+                choices["周向复核"] = report.angular_run
+            chosen = st.radio("查看计算结果",tuple(choices),horizontal=True,key="mc_result",on_change=clear_answer)
+            return choices[chosen]
+        return run
+
+
+def results(base,lock):
+    s = st.session_state
+    run = adaptive_panel(base,lock)
     peak = max(range(len(run.frames)),key=lambda i:run.frames[i].vm.max())
     f = run.frames[st.select_slider("时间步",options=list(range(len(run.frames))),value=peak,key="mc_time",
                                  format_func=lambda i:f"{run.frames[i].time:.6g} s · {run.frames[i].phase}")]
-    st.caption(f"下方三项只显示选中时刻。全程应力峰值出现在 {run.frames[peak].time:.6g} s。")
+    st.caption(f"当前网格 {len(run.model.grid.cells)} 个单元。下方三项只显示选中时刻。"
+               f"全程应力峰值出现在 {run.frames[peak].time:.6g} s。")
     left,mid,right = st.columns(3)
     left.metric("最高温度",f"{f.temp.max():.5g} °C")
     mid.metric("等效应力峰值",f"{f.vm.max():.5g} MPa")
@@ -153,9 +228,9 @@ def results(run,lock):
             fig.add_vline(x=run.cycle.duration,line_dash="dash")
         _chart(fig,"mc_history")
         _table(HISTORY,pretty(history(run)))
-    checks(run,lock)
+    checks(base,lock)
     if "rt_archive" not in s:
-        s.rt_archive = package(run)
+        s.rt_archive = package(base)
     st.download_button("下载整机瞬态 ZIP",s.rt_archive,"machine.zip","application/zip",on_click="ignore")
     st.caption("可追问「哪里滑移」「有没有屈服」「瞬态温度」。ZIP 含四份输入、逐步记录、峰值应力与末步 VTK。")
 

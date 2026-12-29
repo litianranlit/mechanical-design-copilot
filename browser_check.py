@@ -472,6 +472,13 @@ def exercise(ws, folder, url):
                     assert len(checked.read("time-history.csv").splitlines())==20
                     assert len(checked.read("checks.csv").splitlines())==8
                 send_turn("整机精度","两档均未检出塑性累积",readonly=True,shaft=True)
+                button("运行自适应加密")
+                until(lambda: "ZIP 增加 convergence.csv" in js("document.body.innerText"),timeout=80)
+                with MotionZip(MotionBuffer(download("下载整机瞬态 ZIP","machine.zip"))) as refined:
+                    assert refined.testzip() is None and len(refined.namelist())==17
+                    assert "adaptive-last.vtk" in refined.namelist()
+                    assert len(refined.read("convergence.csv").splitlines())>=4
+                send_turn("塑性峰值在哪","最后完成的网格未检出塑性累积",readonly=True,shaft=True)
             panel("下载与复算")
             spec=gear_example()
             cfg=example_settings(spec)
