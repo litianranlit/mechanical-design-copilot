@@ -1,5 +1,7 @@
 # Mechanical Design Copilot
 
+**卸载后还会留下变形吗？** 在轴系联算中进入“整机瞬态”。整根阶梯轴、双轮毂和两端支承共同求解，逐步查看四处接触面的摩擦滑移、升温与累积塑性应变。[第十一阶段教程与适用范围](docs/machine.md) · [四倍载荷教学算例](docs/machine.zip)
+
 [English](README.en.md) · [下载源码 ZIP](https://github.com/litianranlit/mechanical-design-copilot/archive/refs/heads/main.zip) · [Windows 安装](docs/windows.md) · [验证记录](docs/validation.md)
 
 用中文描述悬臂梁或阶梯轴的设计要求，核对参数后比较候选尺寸。轴系工作区可选轴承、估算疲劳损伤、查看多零件装配，并用梁单元和两类三维实体单元复核。网页在本机运行，支持离线计算。语言模型可选，无需 API 密钥。

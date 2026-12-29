@@ -164,7 +164,8 @@ def clear():
     # 手工修改后撤销旧对话会覆盖新数据。仅保留刚提交的一步可撤销修改。
     for key in ("ax_packet","ax_undo","ax_index","ax_case","ax_restore","ax_prompt","ax_fine",
                 "rt_packet","rt_view","rt_case","rt_restore","rt_solid","rt_step","rt_package","rt_grid",
-                "rt_checks","rt_scanned","rt_grid_check","rt_trial","rt_percent","rt_motion","rt_advanced"):
+                "rt_checks","rt_scanned","rt_grid_check","rt_trial","rt_percent","rt_motion","rt_advanced",
+                "rt_machine","rt_archive","mc_time"):
         st.session_state.pop(key,None)
 
 

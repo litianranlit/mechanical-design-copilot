@@ -17,6 +17,8 @@ COLORS = ["#007568","#db692d","#4f68b5","#915693"]
 
 def reset():
     clear_answer()
+    for key in ("rt_machine","rt_archive","mc_time"):
+        st.session_state.pop(key,None)
     st.session_state.pop("rt_advanced",None)
 
 
@@ -39,7 +41,7 @@ def values(cfg):
     return {k:(v if k in ("level","rounds","goal") else display(v)) for k,v in asdict(cfg).items()}
 
 
-def settings():
+def settings(*,machine=False):
     s = st.session_state
     file = st.file_uploader("载入进阶参数 advanced.json",type=("json",),key="ad_file",on_change=import_config)
     if file is not None and s.get("ad_error"):
@@ -49,15 +51,19 @@ def settings():
         s.setdefault("ad_"+k,v)
     with st.expander("热边界、材料与筛选条件"):
         cols = st.columns(2)
-        for i,(k,lo,hi,label) in enumerate(INPUTS):
+        for i,(k,lo,hi,label) in enumerate(INPUTS[:8] if machine else INPUTS):
             saved[k] = cols[i%2].text_input(label,key="ad_"+k,max_chars=35,on_change=reset,
                                            help=f"取值范围 {lo:g} 至 {hi:g}")
-        st.caption("热源为每处轮毂外圆的总功率。两处轴段独立，端面恒温。轴和轮毂采用相同材料。"
-                   "筛选条件是教学假设，实际设计请按试验或供应商资料填写。")
-    a,b,c = st.columns(3)
-    saved["level"] = a.selectbox("接触网格等级",(2,4,6),key="ad_level",on_change=reset)
-    saved["goal"] = b.selectbox("优化目标",GOALS,key="ad_goal",on_change=reset)
-    saved["rounds"] = c.selectbox("最多迭代轮数",range(1,13),key="ad_rounds",on_change=reset)
+        if machine:
+            st.caption("整机采用连续轴身，内圈外表面按等效热导散热。环境温度同时作为初温。"
+                       "仅使用前八项热参数，整机网格在下方另选。")
+        else:
+            st.caption("两处局部轴段独立，端面恒温。请按试验或供应商资料填写。")
+    if not machine:
+        a,b,c = st.columns(3)
+        saved["level"] = a.selectbox("接触网格等级",(2,4,6),key="ad_level",on_change=reset)
+        saved["goal"] = b.selectbox("优化目标",GOALS,key="ad_goal",on_change=reset)
+        saved["rounds"] = c.selectbox("最多迭代轮数",range(1,13),key="ad_rounds",on_change=reset)
     return Options(**{k:v if k in ("goal","level","rounds") else number(v) for k,v in saved.items()})
 
 

@@ -8,6 +8,8 @@ from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
 SOURCES = (
+    "rotor_laws.py","rotor_cycle.py","rotor_machine_mesh.py","rotor_machine.py","rotor_cycle_report.py",
+    "rotor_machine_view.py","tests/test_rotor_machine.py","docs/machine.md","docs/machine.zip",
     "rotor_thermal.py", "rotor_options.py", "rotor_critical.py", "rotor_search.py", "rotor_advanced.py",
     "rotor_advanced_view.py","rotor_advanced_audit.py","tests/test_rotor_advanced.py",
     "docs/advanced.md","docs/advanced.zip","docs/thermal.png","docs/campbell.png",

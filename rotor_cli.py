@@ -42,11 +42,24 @@ def run(args):
     from rotor_advanced import package as advanced_package
     from rotor_options import Options, read_options, NOTE as ADVANCED_NOTE
     advanced = None
+    from rotor_cycle import Schedule, read_cycle, NOTE as MACHINE_NOTE
+    import rotor_cycle_report as machine_report
+    machine = None
+    changes11 = dict(steps=args.steps,scale=args.load_scale,level=args.machine_grid,
+                     duration=args.duration,cooling=args.cooling,hardening=args.hardening)
+    transient = args.machine or args.machine_zip or args.cycle_json or any(v is not None for v in changes11.values())
+    if transient:
+        cycle = Schedule()
+        if args.cycle_json:
+            with args.cycle_json.open("rb") as src:
+                cycle = read_cycle(src.read(8193))
+        cycle = replace(cycle,**{k:v for k,v in changes11.items() if v is not None})
+        print("整机瞬态输入",cycle)
     overrides = dict(watts1=args.watts1,watts2=args.watts2,ambient=args.ambient,
                      goal=args.goal,rounds=args.rounds,level=args.contact_grid)
     extended = (args.advanced or args.advanced_zip or args.advanced_json or args.optimize
                 or any(v is not None for v in overrides.values()))
-    if extended:
+    if extended or transient:
         options = Options()
         if args.advanced_json:
             with args.advanced_json.open("rb") as src:
@@ -56,7 +69,7 @@ def run(args):
     analysis = None
     motion = args.dynamics or args.motion_json or args.motion_zip or any(x is not None for x in
               (args.fit_um,args.preload,args.pull_a,args.pull_b,args.stop_rpm,args.damping))
-    if motion or extended:
+    if motion or extended or transient:
         config = Setup()
         if args.motion_json:
             with args.motion_json.open("rb") as src:
@@ -97,7 +110,7 @@ def run(args):
     if not args.confirm:
         if any((args.output, args.step, args.vtk, args.solid is not None, args.ask, args.ai, args.fine,
                 args.view is not None, args.case is not None, args.scan, args.comparison, args.tetra,args.motion_zip,
-                args.advanced_zip)):
+                args.advanced_zip,args.machine_zip)):
             raise ValueError("查看、追问、求解和导出前请先核对输入，加 --confirm。")
         print("仅预览。核对后加 --confirm 进行轴系联算。")
         return
@@ -107,7 +120,7 @@ def run(args):
         raise ValueError("导出三维对照表需指定 --solid、--tetra 或 --scan。")
     outputs = [(path, suffix) for path, suffix in ((args.output, ".zip"), (args.step, ".step"),
                                                   (args.vtk, ".vtk"), (args.comparison, ".csv"),(args.motion_zip,".zip"),
-                                                  (args.advanced_zip,".zip"))
+                                                  (args.advanced_zip,".zip"),(args.machine_zip,".zip"))
                if path is not None]
     if len({p.resolve() for p,_ in outputs}) != len(outputs):
         raise ValueError("不同导出文件不能使用相同路径。")
@@ -163,23 +176,30 @@ def run(args):
               f"轮毂最大合位移 {solid.motion:.7g} mm，扭角 {solid.twist:.7g}°，相对残差 {solid.residual:.3g}。")
     if checks:
         print(*findings(checks), sep="\n")
-    if motion:
+    if motion and (not transient or args.dynamics or args.motion_zip):
         from rotor_dynamics import analyze
         from rotor_contact import NOTE
         analysis = analyze(study,row,case,config)
         print(motion_text(analysis),NOTE)
-    if extended:
+    if extended and (not transient or args.advanced or args.optimize or args.advanced_zip):
         advanced = review(study,row,case,config,options,search=args.optimize,use_ai=args.ai,progress=print)
         print(heat_text(advanced),spin_text(advanced),ADVANCED_NOTE)
         print(*issues(advanced),sep="\n")
         if advanced.search:
             print(search_text(advanced.search))
+    if transient:
+        from rotor_machine import solve
+        machine = solve(study,row,case,config,options,cycle,progress=print)
+        print(machine_report.summary(machine),MACHINE_NOTE)
     for text in args.ask:
-        reply = advanced_question(advanced,text) or question(analysis,text) or answer(study, row, text, checks)
+        reply = (machine_report.question(machine,text) or advanced_question(advanced,text)
+                 or question(analysis,text) or answer(study, row, text, checks))
         if reply is None:
             raise ValueError("未识别追问。修改参数请用 --edit。")
         print(reply)
     payloads = {}
+    if args.machine_zip:
+        payloads[args.machine_zip] = machine_report.package(machine)
     if args.advanced_zip:
         payloads[args.advanced_zip] = advanced_package(advanced)
     if args.motion_zip:
@@ -230,6 +250,15 @@ def main(argv=None):
     ap.add_argument("--motion-zip",type=Path,help="保存独立动力学报告 ZIP")
     from rotor_options import GOALS
     ap.add_argument("--advanced",action="store_true",help="三维热接触和临界转速，需 NumPy、SciPy")
+    ap.add_argument("--machine",action="store_true",help="整机摩擦接触、瞬态热力与弹塑性")
+    ap.add_argument("--machine-zip",type=Path,help="导出整机瞬态报告、历程与 VTK")
+    ap.add_argument("--cycle-json",type=Path,help="载入整机瞬态参数 cycle.json")
+    ap.add_argument("--steps",type=int,help="加载时间步数")
+    ap.add_argument("--duration",type=float,help="加热加载时长 s")
+    ap.add_argument("--cooling",type=float,help="卸载散热时长 s")
+    ap.add_argument("--load-scale",type=float,help="机械载荷倍率，默认 1")
+    ap.add_argument("--hardening",type=float,help="等向硬化模量 MPa")
+    ap.add_argument("--machine-grid",type=int,choices=(2,4),help="整机网格等级")
     ap.add_argument("--advanced-zip",type=Path,help="导出进阶复核 ZIP，含两个局部 VTK")
     ap.add_argument("--advanced-json",type=Path,help="载入进阶参数 advanced.json")
     ap.add_argument("--contact-grid",type=int,choices=(2,4,6),help="局部接触网格等级")

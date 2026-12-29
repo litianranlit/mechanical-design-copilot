@@ -88,6 +88,21 @@ def test_advanced_search_and_invalidation(rotor_page):
     assert not page.exception and "rt_advanced" not in page.session_state
 
 
+def test_machine_result_reset(rotor_page):
+    pytest.importorskip("scipy")
+    from rotor_view import PAGES
+    page = rotor_page
+    page.radio(key="rt_panel").set_value(PAGES[7]).run()
+    page.text_input(key="mc_scale").set_value("4").run()
+    page.button(key="mc_run").click().run(timeout=60)
+    assert not page.exception and not page.error
+    page.select_slider(key="mc_time").set_value(9).run()
+    page.chat_input(key="ax_message").set_value("有没有屈服").run()
+    assert "发生塑性变形" in page.session_state.ax_feedback
+    page.selectbox(key="rt_case").set_value(3).run()
+    assert "rt_machine" not in page.session_state and not page.get("download_button")
+
+
 def test_rotor_grid_and_undo(rotor_page):
     page = rotor_page
     page.button(key="rt_refine").click().run()

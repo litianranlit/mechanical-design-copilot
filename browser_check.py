@@ -314,7 +314,7 @@ def exercise(ws, folder, url):
         raw = path.read_bytes()
         if not keep:
             path.unlink()
-        if filename in ("rotor-study.zip","rotor.step","input.json","beam.vtk","rotor-solid.vtk","report.html","comparison.csv","motion.zip","advanced.zip"):
+        if filename in ("rotor-study.zip","rotor.step","input.json","beam.vtk","rotor-solid.vtk","report.html","comparison.csv","motion.zip","advanced.zip","machine.zip"):
             return raw
         if filename=="shaft-design.zip":
             from shaft_bundle import verify_zip
@@ -457,6 +457,14 @@ def exercise(ws, folder, url):
                         assert "Qwen3-4B 选点" in archive.read("iterations.csv").decode("utf-8-sig")
                 send_turn("临界转速是多少","同步交点）约 23448.71 r/min",readonly=True,shaft=True)
                 send_turn("自动优化结果","已验证项中推荐",readonly=True,shaft=True)
+                panel("整机瞬态")
+                button("计算整机瞬态")
+                until(lambda: "下载整机瞬态 ZIP" in js("document.body.innerText"),timeout=75)
+                until(lambda: js("!!document.querySelector('.st-key-mc_3d canvas')"))
+                with MotionZip(MotionBuffer(download("下载整机瞬态 ZIP","machine.zip"))) as transient:
+                    assert transient.testzip() is None and len(transient.namelist())==11
+                    assert b"gauss_max_PEEQ" in transient.read("peak.vtk")
+                send_turn("有没有屈服","未检出塑性累积",readonly=True,shaft=True)
             panel("下载与复算")
             spec=gear_example()
             cfg=example_settings(spec)

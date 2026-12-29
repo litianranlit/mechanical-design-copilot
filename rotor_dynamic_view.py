@@ -15,6 +15,8 @@ from shaft_view import _table, display, clear_answer
 
 def invalidate():
     clear_answer()
+    for key in ("rt_machine","rt_archive","mc_time"):
+        st.session_state.pop(key,None)
     st.session_state.pop("rt_advanced",None)
     st.session_state.pop("rt_motion",None)
     st.session_state.pop("rt_motion_error",None)
