@@ -1,5 +1,7 @@
 # Mechanical Design Copilot · Cantilevers and stepped shafts
 
+The [advanced shaft study](docs/advanced.md) adds local nonlinear 3D shaft–hub contact, steady thermal stress, gyroscopic critical speeds and an iterative Gaussian-process search. Install `requirements-simulation.txt`, then run `.\run.cmd rotor --confirm --optimize --advanced-zip study.zip`. An optional local Qwen model can choose a trial from a shortlist. The solver checks each candidate across the load cases and rechecks a finalist on another contact mesh. Explore the [worked example](docs/advanced.zip), [thermal cutaway](docs/thermal.png) and [Campbell diagram](docs/campbell.png). These are educational local models with prescribed heat loads and cold-state rotor properties.
+
 The [assembly dynamics example](docs/dynamics.md) covers two unilateral shaft–hub interfaces, axial clamping and separation, transverse modes and synchronous imbalance response. Run `.\run.cmd rotor --confirm --dynamics` with NumPy installed. The [sample ZIP](docs/motion.zip) includes an HTML report, input files and CSV tables. This reduced model omits full 3D contact, bearing internal preload and gyroscopic effects.
 
 [中文说明](README.md) · [Chinese walkthrough](docs/learn.md) · [Short demo of an earlier build](docs/demo.webm) · [Sample calculation report](docs/comparison40.html)

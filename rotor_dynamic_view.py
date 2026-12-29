@@ -15,6 +15,7 @@ from shaft_view import _table, display, clear_answer
 
 def invalidate():
     clear_answer()
+    st.session_state.pop("rt_advanced",None)
     st.session_state.pop("rt_motion",None)
     st.session_state.pop("rt_motion_error",None)
 
@@ -55,7 +56,8 @@ def _inputs():
 
 
 def _chart(fig, key):
-    fig.update_layout(height=355, margin=dict(t=28,b=15,l=12,r=15),legend_orientation="h")
+    fig.update_layout(height=390, margin=dict(t=32,b=28,l=12,r=15),
+                      legend=dict(orientation="h",y=1.02,yanchor="bottom",x=0))
     st.plotly_chart(fig,key=key,config={"displaylogo":False})
 
 

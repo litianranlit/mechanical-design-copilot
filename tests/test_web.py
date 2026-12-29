@@ -59,6 +59,35 @@ def test_motion_results_reset_and_lift(rotor_page):
     assert not page.exception and "rt_motion" not in page.session_state
 
 
+def test_advanced_search_and_invalidation(rotor_page):
+    pytest.importorskip("scipy")
+    from rotor_view import PAGES
+    page = rotor_page
+    page.radio(key="rt_panel").set_value(PAGES[6]).run()
+    page.selectbox(key="ad_goal").set_value("减振优先").run()
+    page.button(key="ad_search").click().run()
+    assert not page.exception and not page.error
+    a = page.session_state.rt_advanced
+    assert len(a.search.rows)==5 and a.search.best.peak<a.search.rows[0].peak
+    page.radio(key="ad_field").set_value("等效应力").run()
+    page.radio(key="ad_part").set_value("轮毂 2").run()
+    page.chat_input(key="ax_message").set_value("临界转速").run()
+    assert "23448.71" in page.session_state.ax_feedback
+    page.button(key="ad_apply").click().run()
+    assert page.selectbox(key="rt_view").value==a.search.best.diameter
+    assert float(page.text_input(key="mo_fit_um").value)==a.search.best.fit
+    assert not page.get("download_button") and "rt_advanced" not in page.session_state
+    page.button(key="ad_run").click().run()
+    assert page.session_state.rt_advanced.spin and not page.session_state.rt_advanced.search
+    page.text_input(key="ad_watts1").set_value("-1").run()
+    assert page.error and "rt_advanced" not in page.session_state
+    page.text_input(key="ad_watts1").set_value("0").run()
+    page.button(key="ad_run").click().run()
+    page.radio(key="rt_panel").set_value(PAGES[5]).run()
+    page.text_input(key="mo_fit_um").set_value("2").run()
+    assert not page.exception and "rt_advanced" not in page.session_state
+
+
 def test_rotor_grid_and_undo(rotor_page):
     page = rotor_page
     page.button(key="rt_refine").click().run()

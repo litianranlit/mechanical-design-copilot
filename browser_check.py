@@ -314,7 +314,7 @@ def exercise(ws, folder, url):
         raw = path.read_bytes()
         if not keep:
             path.unlink()
-        if filename in ("rotor-study.zip","rotor.step","input.json","beam.vtk","rotor-solid.vtk","report.html","comparison.csv","motion.zip"):
+        if filename in ("rotor-study.zip","rotor.step","input.json","beam.vtk","rotor-solid.vtk","report.html","comparison.csv","motion.zip","advanced.zip"):
             return raw
         if filename=="shaft-design.zip":
             from shaft_bundle import verify_zip
@@ -442,6 +442,21 @@ def exercise(ws, folder, url):
                 assert "400.508 Hz" in archive.read("motion.html").decode()
             send_turn("预紧力够吗","剩余夹紧力 1087.594 N",readonly=True,shaft=True)
             send_turn("限速内最大振幅","样本最大振幅为 3.41678 μm",readonly=True,shaft=True)
+            if "--simulation" in sys.argv:
+                panel("热接触与优化")
+                button("自动迭代优化")
+                until(lambda: "下载热接触与优化 ZIP" in js("document.body.innerText"),timeout=95)
+                until(lambda: js("!!document.querySelector('.st-key-ad_3d canvas')"))
+                with MotionZip(MotionBuffer(download("下载热接触与优化 ZIP","advanced.zip"))) as archive:
+                    assert archive.testzip() is None and len(archive.namelist())==15
+                    assert "mesh_check.csv" in archive.namelist()
+                    assert b"temperature_C" in archive.read("hub1.vtk")
+                    assert "23448.71" in archive.read("advanced.html").decode()
+                    assert len(archive.read("iterations.csv").splitlines())==6
+                    if "--local-llm" in sys.argv:
+                        assert "Qwen3-4B 选点" in archive.read("iterations.csv").decode("utf-8-sig")
+                send_turn("临界转速是多少","同步交点）约 23448.71 r/min",readonly=True,shaft=True)
+                send_turn("自动优化结果","已验证项中推荐",readonly=True,shaft=True)
             panel("下载与复算")
             spec=gear_example()
             cfg=example_settings(spec)
