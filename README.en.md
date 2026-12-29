@@ -1,5 +1,7 @@
 # Mechanical Design Copilot · Cantilevers and stepped shafts
 
+The [assembly dynamics example](docs/dynamics.md) covers two unilateral shaft–hub interfaces, axial clamping and separation, transverse modes and synchronous imbalance response. Run `.\run.cmd rotor --confirm --dynamics` with NumPy installed. The [sample ZIP](docs/motion.zip) includes an HTML report, input files and CSV tables. This reduced model omits full 3D contact, bearing internal preload and gyroscopic effects.
+
 [中文说明](README.md) · [Chinese walkthrough](docs/learn.md) · [Short demo of an earlier build](docs/demo.webm) · [Sample calculation report](docs/comparison40.html)
 
 **Shaft assemblies and finite elements**　Open `?part=rotor` on the local web app or run `py -3.12 -X utf8 -S launcher.py rotor` to preview the inputs. Append `--confirm --fine` after reviewing them. The standard library covers radial bearing selection, rotating bending fatigue, layout, beam elements and a reproducible [design package](docs/rotor-study.zip).

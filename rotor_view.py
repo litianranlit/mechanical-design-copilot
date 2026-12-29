@@ -24,7 +24,7 @@ import shaft_view as shaft_ui
 solver_lock = Lock()
 CUSTOM = ("型号", "孔径 mm", "外径 mm", "宽度 mm", "额定动载荷 N", "额定静载荷 N",
           "脂润滑限速 r/min", "最小挡肩直径 mm", "最大挡肩直径 mm")
-PAGES = ("联合选型", "轴承与疲劳", "装配设计", "梁有限元", "三维实体", "下载与复算")
+PAGES = ("联合选型", "轴承与疲劳", "装配设计", "梁有限元", "三维实体", "接触与振动", "下载与复算")
 
 
 def _form_values(cfg):
@@ -89,6 +89,7 @@ def import_panel():
 
 def _drop_case():
     shaft_ui.clear_answer()
+    st.session_state.pop("rt_motion",None)
     st.session_state.pop("rt_package", None)
     st.session_state.pop("rt_trial", None)
     st.session_state.pop("rt_percent", None)
@@ -121,7 +122,8 @@ def command(spec, text):
         study = packet[0]
         checks = tuple(c for (d, _), group in sorted(state.get("rt_checks", {}).items())
                        if d == state.rt_view for c in group)
-        result = answer(study, study.select(state.rt_view), text, checks)
+        from rotor_motion import question
+        result = question(state.get("rt_motion"),text) or answer(study, study.select(state.rt_view), text, checks)
         if result:
             state.ax_feedback = result
             return
@@ -490,6 +492,9 @@ def _results(study, explanation):
             _beam(study, row, case, field)
         elif page == PAGES[4]:
             _solid(study, row, case)
+        elif page == PAGES[5]:
+            from rotor_dynamic_view import panel
+            panel(study,row,case,solver_lock)
         else:
             _exports(study, row, case)
 

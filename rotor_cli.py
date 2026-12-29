@@ -36,6 +36,20 @@ def load(args):
 
 
 def run(args):
+    from rotor_contact import Setup
+    from rotor_motion import read_setup, package, question, summary as motion_text
+    analysis = None
+    motion = args.dynamics or args.motion_json or args.motion_zip or any(x is not None for x in
+              (args.fit_um,args.preload,args.pull_a,args.pull_b,args.stop_rpm,args.damping))
+    if motion:
+        config = Setup()
+        if args.motion_json:
+            with args.motion_json.open("rb") as src:
+                config = read_setup(src.read(8193))
+        changes = dict(fit_um=args.fit_um, preload=args.preload, separate_a=args.pull_a,
+                       separate_b=args.pull_b, stop_rpm=args.stop_rpm, damping=args.damping)
+        config = replace(config,**{k:v for k,v in changes.items() if v is not None})
+        print("接触与振动输入（教学假设）", config)
     args.scan = args.scan or args.scan_assembly
     s, cfg, d, case = load(args)
     for text in args.edit:
@@ -67,7 +81,7 @@ def run(args):
           f"，梁网格 {cfg.boundary.divisions*5} 个单元。"+NOTICE)
     if not args.confirm:
         if any((args.output, args.step, args.vtk, args.solid is not None, args.ask, args.ai, args.fine,
-                args.view is not None, args.case is not None, args.scan, args.comparison, args.tetra)):
+                args.view is not None, args.case is not None, args.scan, args.comparison, args.tetra,args.motion_zip)):
             raise ValueError("查看、追问、求解和导出前请先核对输入，加 --confirm。")
         print("仅预览。核对后加 --confirm 进行轴系联算。")
         return
@@ -76,8 +90,10 @@ def run(args):
     if args.comparison and not (args.solid or args.scan or args.tetra):
         raise ValueError("导出三维对照表需指定 --solid、--tetra 或 --scan。")
     outputs = [(path, suffix) for path, suffix in ((args.output, ".zip"), (args.step, ".step"),
-                                                  (args.vtk, ".vtk"), (args.comparison, ".csv"))
+                                                  (args.vtk, ".vtk"), (args.comparison, ".csv"),(args.motion_zip,".zip"))
                if path is not None]
+    if len({p.resolve() for p,_ in outputs}) != len(outputs):
+        raise ValueError("不同导出文件不能使用相同路径。")
     for path, suffix in outputs:
         if path.suffix.lower() != suffix or path.exists() or not path.parent.is_dir():
             raise ValueError(f"请在已有目录中指定新的 {suffix} 文件，不能覆盖旧文件。")
@@ -130,12 +146,19 @@ def run(args):
               f"轮毂最大合位移 {solid.motion:.7g} mm，扭角 {solid.twist:.7g}°，相对残差 {solid.residual:.3g}。")
     if checks:
         print(*findings(checks), sep="\n")
+    if motion:
+        from rotor_dynamics import analyze
+        from rotor_contact import NOTE
+        analysis = analyze(study,row,case,config)
+        print(motion_text(analysis),NOTE)
     for text in args.ask:
-        reply = answer(study, row, text, checks)
+        reply = question(analysis,text) or answer(study, row, text, checks)
         if reply is None:
             raise ValueError("未识别追问。修改参数请用 --edit。")
         print(reply)
     payloads = {}
+    if args.motion_zip:
+        payloads[args.motion_zip] = package(study,row,analysis)
     if args.comparison:
         payloads[args.comparison] = comparison_csv(checks)
     if args.step:
@@ -177,6 +200,13 @@ def main(argv=None):
     ap.add_argument("--comparison", type=Path, help="导出各组合的实体对照 CSV，需 --solid、--tetra 或 --scan")
     ap.add_argument("--vtk", type=Path, help="保存三维结果，需 --solid 或 --tetra")
     ap.add_argument("--step", type=Path, help="保存装配 STEP，需 Gmsh")
+    ap.add_argument("--dynamics",action="store_true",help="接触、预紧、模态及振动，需 NumPy")
+    ap.add_argument("--motion-json",type=Path,help="载入动力学参数 motion.json")
+    ap.add_argument("--motion-zip",type=Path,help="保存独立动力学报告 ZIP")
+    for flag,label in (("fit-um","直径过盈量 μm"),("preload","每端初装预紧力 N"),
+                       ("pull-a","A 端分离载荷 N"),("pull-b","B 端分离载荷 N"),
+                       ("stop-rpm","扫频终点 r/min"),("damping","模态阻尼比")):
+        ap.add_argument("--"+flag,type=float,help=label)
     args = ap.parse_args(argv)
     try:
         run(args)

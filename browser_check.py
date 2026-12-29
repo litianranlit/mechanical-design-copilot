@@ -314,7 +314,7 @@ def exercise(ws, folder, url):
         raw = path.read_bytes()
         if not keep:
             path.unlink()
-        if filename in ("rotor-study.zip","rotor.step","input.json","beam.vtk","rotor-solid.vtk","report.html","comparison.csv"):
+        if filename in ("rotor-study.zip","rotor.step","input.json","beam.vtk","rotor-solid.vtk","report.html","comparison.csv","motion.zip"):
             return raw
         if filename=="shaft-design.zip":
             from shaft_bundle import verify_zip
@@ -432,6 +432,16 @@ def exercise(ws, folder, url):
                 if "--screens" in sys.argv:
                     time.sleep(.8)
                     capture_panel("rotor-solid", "document.querySelector('.st-key-rt_results')")
+            panel("接触与振动")
+            button("计算接触与振动")
+            wait_for("下载接触与振动 ZIP")
+            from io import BytesIO as MotionBuffer
+            from zipfile import ZipFile as MotionZip
+            with MotionZip(MotionBuffer(download("下载接触与振动 ZIP","motion.zip"))) as archive:
+                assert archive.testzip() is None and "sweep.csv" in archive.namelist()
+                assert "400.508 Hz" in archive.read("motion.html").decode()
+            send_turn("预紧力够吗","剩余夹紧力 1087.594 N",readonly=True,shaft=True)
+            send_turn("限速内最大振幅","样本最大振幅为 3.41678 μm",readonly=True,shaft=True)
             panel("下载与复算")
             spec=gear_example()
             cfg=example_settings(spec)

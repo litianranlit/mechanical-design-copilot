@@ -43,6 +43,22 @@ def test_rotor_sensitivity_apply_only_after_preview(rotor_page):
     assert page.text_input(key="rt_shares").value == "70、20、10"
 
 
+def test_motion_results_reset_and_lift(rotor_page):
+    from rotor_view import PAGES
+    page = rotor_page
+    page.radio(key="rt_panel").set_value(PAGES[5]).run()
+    page.button(key="mo_run").click().run()
+    assert not page.exception and page.session_state.rt_motion.spectrum.hz[0] == pytest.approx(400.508,abs=.001)
+    page.chat_input(key="ax_message").set_value("预紧力够吗").run()
+    assert "3199.012" in page.session_state.ax_feedback
+    page.text_input(key="mo_separate_a").set_value("4000").run()
+    assert not page.get("download_button") and "rt_motion" not in page.session_state
+    page.button(key="mo_run").click().run()
+    assert page.session_state.rt_motion.spectrum is None
+    page.selectbox(key="rt_case").set_value(3).run()
+    assert not page.exception and "rt_motion" not in page.session_state
+
+
 def test_rotor_grid_and_undo(rotor_page):
     page = rotor_page
     page.button(key="rt_refine").click().run()
