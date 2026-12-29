@@ -1,4 +1,5 @@
 """源码副本要能重现教程、样例与测试，不携带本机工作文件。"""
+import csv
 import doctest
 from io import BytesIO
 import re
@@ -42,6 +43,25 @@ def test_local_markdown_links_are_in_source_archive(name):
             continue
         target = (document.parent / link.split("#")[0]).resolve()
         assert target.relative_to(ROOT).as_posix() in SOURCES, link
+
+
+def test_offline_shaft_example_matches_published_scan():
+    docs = ROOT / "docs"
+    page = (docs / "shaft-case.html").read_text(encoding="utf-8")
+    source = (docs / "rotor-review.csv").read_text(encoding="utf-8-sig")
+    payload = page.split('<script type="text/csv" id="results">',1)[1].split("</script>",1)[0]
+    assert payload.strip()==source.strip()
+    assert (docs / "shaft-layout.svg").read_text(encoding="utf-8").strip() in page
+    assert (docs / "shaft-case.pdf").read_bytes().startswith(b"%PDF-")
+    # The replay's fixed bar scale, model labels and controls describe this specific scan.
+    rows = list(csv.reader(source.splitlines()))[1:]
+    assert len(rows)==60
+    assert all(float(r[5])==.15 and max(float(r[3]),float(r[4]))<.17 for r in rows)
+    for diameter in ("28.4","28.5","28.6","28.7","28.8"):
+        for n in "123":
+            group = [r for r in rows if r[0]==diameter and r[2]==n]
+            assert [r[1] for r in group]==["毛坯中","毛坯细","装配轴标准","装配轴加密"]
+            assert len({r[3] for r in group})==1
 
 
 def test_walkthrough(monkeypatch):

@@ -8,6 +8,7 @@ from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
 SOURCES = (
+    "docs/shaft-case.html","docs/shaft-case.pdf","docs/shaft-layout.svg",
     "rotor_quadratic.py","rotor_hotspots.py","tests/test_rotor_quadratic.py",
     "docs/quadratic.md","docs/quadratic.zip","docs/quadratic-adaptive.zip","docs/quadratic-five.zip",
     "rotor_adaptive.py","tests/test_rotor_adaptive.py","docs/adaptive.md","docs/adaptive.zip","docs/adaptive32.zip",

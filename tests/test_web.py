@@ -126,8 +126,13 @@ def test_quadratic_result_reset(rotor_page):
     page.button(key="mc_run").click().run(timeout=120)
     assert not page.exception and not page.error
     assert page.session_state.rt_machine.order==2
-    page.chat_input(key="ax_message").set_value("应力集中在哪").run()
-    assert "同截面" in page.session_state.ax_feedback
+    archive = page.session_state.rt_archive
+    for query,expected in [("哪里应力最集中？","同截面"),("这根轴发生屈服了吗？","仅统计阶梯轴"),
+                           ("最高温度是多少？","最高温度"),("最大塑性应变在哪里？","未检出塑性"),
+                           ("哪个地方发生了滑移？","滑移")]:
+        page.chat_input(key="ax_message").set_value(query).run()
+        assert expected in page.session_state.ax_feedback and "ax_error" not in page.session_state
+        assert page.session_state.rt_archive==archive
     page.checkbox(key="mc_edges").check().run()
     assert not page.exception and page.session_state.rt_archive
     page.selectbox(key="mc_order").set_value(1).run()

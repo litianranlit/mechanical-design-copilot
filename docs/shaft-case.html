@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>传动轴选型与有限元复核 | Mechanical Design Copilot</title>
+<style>
+:root{--ink:#102c40;--teal:#006d67;--slate:#476075;--muted:#536c7c;--red:#af4020;--paper:#fff;--line:#d6e1e6;--wash:#ecf5f4}
+*{box-sizing:border-box}
+body{margin:0;background:#eaf0f2;color:var(--ink);font:16px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:970px;margin:22px auto 40px;background:var(--paper);padding:30px clamp(20px,5vw,58px) 34px;border-top:5px solid var(--teal);box-shadow:0 12px 45px #152d4010}
+header,footer,.title,.actions,.choices,.row,.lower{display:flex;justify-content:space-between;align-items:center;gap:10px}
+header{color:var(--teal);font-size:14px;font-weight:650;letter-spacing:1.3px}
+a{color:var(--teal);text-underline-offset:3px}
+h1,h2,h3,p,figure{margin:0}
+h1{font-size:clamp(26px,4vw,38px);line-height:1.26;margin:16px 0 8px;letter-spacing:.3px}
+h2{font-size:21px;line-height:1.35}
+h3{font-size:16px;margin-bottom:4px;color:var(--teal)}
+.lead{color:var(--slate);line-height:1.65}
+figure{margin:18px 0 16px}
+svg{display:block;width:100%;height:auto}
+figcaption,.caption{font-size:13.5px;color:var(--muted)}
+figcaption{margin-top:6px}
+.actions{align-items:end;flex-wrap:wrap;margin:18px 0 12px}
+.choices{gap:5px;flex-wrap:wrap;justify-content:flex-start}
+.group-title{font-size:14px;font-weight:600;display:block;margin-bottom:5px}
+button{font:inherit;font-size:15px;line-height:1.35;font-weight:600;color:var(--ink);background:white;border:1px solid #b7cacc;border-radius:6px;padding:8px 12px;cursor:pointer}
+button:hover{border-color:var(--teal);background:var(--wash)}
+button[aria-pressed="true"]{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:600}
+button:focus-visible,a:focus-visible{outline:3px solid #e39340;outline-offset:3px}
+#reset{background:none;color:var(--teal);border:none;font-size:14px;text-decoration:underline;padding-inline:0}
+.study{margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}
+.title{align-items:baseline;flex-wrap:wrap}
+.title span{font-size:14px;font-weight:600;color:var(--slate)}
+.chart{padding-top:28px;margin:7px 0 12px}
+.row{display:grid;grid-template-columns:165px minmax(55px,1fr) 85px 76px;gap:14px;font-size:15px;min-height:34px}
+.row .series{display:flex;gap:8px;align-items:baseline}
+.row .series small{color:var(--muted);font-family:Consolas,monospace;font-size:13px}
+.track{height:12px;background:#edf2f4;position:relative;border-radius:2px}
+.track:after{content:"";position:absolute;top:-11px;bottom:-11px;width:1.5px;left:88.235294%;background:#182e42}
+.fill{height:100%;border-radius:2px;background:#16847b}
+.row[data-high="true"] .fill{background:#ca5937}
+.row strong,.row b{text-align:right}
+.row b{color:var(--teal);font-size:14px}
+.row[data-high="true"] b{color:var(--red)}
+.limit{white-space:nowrap;font-size:13px;position:absolute;top:-33px;left:88.235294%;transform:translateX(-65%);font-weight:600}
+#interpret{font-size:15px;line-height:1.65;background:var(--wash);border-left:4px solid var(--teal);padding:12px 16px}
+#interpret[data-high="true"]{background:#fff3eb;border-color:#ca5937}
+.lower{margin:20px 0 16px;align-items:flex-start;gap:30px;font-size:14.5px;color:#284558}
+.lower article{flex:1}
+footer{border-top:1px solid var(--line);padding-top:13px;flex-wrap:wrap;font-size:14px}
+footer a{font-weight:600}
+footer nav{display:flex;gap:18px;flex-wrap:wrap}
+.print{display:none}
+@media screen and (max-width:760px){
+ main{margin:0 auto;padding:22px 16px}header{font-size:12px;letter-spacing:.5px}
+ .actions{align-items:start}.choices{gap:4px}button{padding:8px 10px}
+ .row{grid-template-columns:112px minmax(40px,1fr) 62px 51px;gap:6px;min-height:40px;font-size:13px}
+ .row b{font-size:12px}.row .series{display:block}.row .series small{display:block;font-size:11px}
+ .track:after{top:-14px;bottom:-14px}.limit{transform:translateX(-82%);font-size:12px}
+ .lower{display:block}.lower article+article{margin-top:14px}
+ .title span{font-size:13px}.caption,figcaption{font-size:13px}
+ .lead{font-size:15px}#interpret{font-size:14px;padding:10px 13px}
+}
+@media screen and (max-width:375px){.row{grid-template-columns:88px minmax(32px,1fr) 58px 43px;gap:4px;font-size:12px}.row .series small{font-size:10px}button{font-size:14px;padding:8px}.limit{left:auto;right:0;transform:none}}
+@page{size:A4;margin:0}
+@media print{
+ *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ body{background:white;font-size:14px}
+ main{width:210mm;max-width:none;margin:0;padding:11mm 14mm 8mm;border:0;box-shadow:none}
+ header{border-top:4px solid var(--teal);padding-top:14px;font-size:13px}
+ .screen,.actions{display:none!important}.print{display:block}
+ h1{font-size:31px;margin:17px 0 7px}h2{font-size:20px}
+ figure{margin:15px 0 14px}.study{margin-top:15px;padding-top:14px}
+ .row{grid-template-columns:148px 1fr 70px 63px;gap:12px;font-size:14px;min-height:32px}
+ .track:after{top:-10px;bottom:-10px}
+ .chart{margin:7px 0 11px}
+ .lower{margin:17px 0 15px;font-size:13.5px;gap:23px}
+ .caption,figcaption{font-size:12.5px}
+ #interpret{font-size:14px;padding:11px 14px}
+ footer{font-size:12px;padding-top:12px}
+}
+</style>
+</head>
+<body><main>
+<header><span>MECHANICAL DESIGN COPILOT</span><a class="screen" href="https://github.com/litianranlit/mechanical-design-copilot">GitHub ↗</a><span class="print">Python　/　SciPy　/　Gmsh　/　Streamlit</span></header>
+<h1>传动轴选型与有限元复核</h1>
+<p class="lead">减小轴径能减轻重量，但会增加弯曲变形。梁模型选出的最轻方案，能通过三维复核吗？</p>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1000 296" role="img" aria-labelledby="layout-title layout-desc">
+<title id="layout-title">双轮毂阶梯轴与两端支承</title>
+<desc id="layout-desc">A、B 支承中心距 300 mm，两个轮毂的中心位于 80 mm 和 220 mm。仅示意位置和配合关系。</desc>
+<defs>
+  <pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M25 0H0V25" stroke="#325163" fill="none" stroke-width=".7"/></pattern>
+  <linearGradient id="steel" x2="0" y2="1">
+    <stop stop-color="#90a8ba"/><stop offset=".12" stop-color="#e6f1f7"/><stop offset=".32" stop-color="#a0bbcf"/><stop offset=".55" stop-color="#7b95af"/><stop offset=".7" stop-color="#405f78"/><stop offset=".92" stop-color="#597991"/><stop offset="1" stop-color="#98adbd"/>
+  </linearGradient>
+  <linearGradient id="sea" x2="0" y2="1">
+    <stop stop-color="#4eaea8"/><stop offset=".14" stop-color="#83e1ce"/><stop offset=".28" stop-color="#3bb0a7"/><stop offset=".56" stop-color="#167c83"/><stop offset=".86" stop-color="#125766"/><stop offset="1" stop-color="#21858a"/>
+  </linearGradient>
+  <linearGradient id="face" x2="1" y2=".6"><stop stop-color="#48aea8"/><stop offset="1" stop-color="#126b77"/></linearGradient>
+  <g id="hub" stroke-linejoin="round">
+    <path d="M-40 -76H40a27 76 0 0 1 0 152H-40Z" fill="url(#sea)" stroke="#7ce3d4"/>
+    <path d="M-40 -71H42M-40 -62H42" stroke="#a7f8e8" opacity=".45"/>
+    <ellipse cx="-40" rx="27" ry="76" fill="url(#face)" stroke="#a0f6e6" stroke-width="1.6"/>
+    <ellipse cx="-40" rx="24" ry="70" fill="none" stroke="#479e9c"/>
+    <ellipse cx="-40" rx="15" ry="42" fill="#123f4d" stroke="#7bded1"/>
+    <path d="M-45 -35V-46H-37V-35" fill="#ffd391" stroke="#ffe4a8"/>
+    <path d="M36 -75a26 75 0 0 1 0 150" fill="none" stroke="#1d757b"/>
+  </g>
+  <g id="bearing">
+    <path d="M-17 -54H17a19 54 0 0 1 0 108H-17Z" stroke="#c6ddeb" fill="url(#steel)"/>
+    <path d="M13 -53a18 53 0 0 1 0 106" fill="none" stroke="#647e98"/>
+    <ellipse cx="-17" rx="19" ry="54" fill="#7895ae" stroke="#dae9f4" stroke-width="1.5"/>
+    <ellipse cx="-17" rx="16" ry="46" fill="#163b54" stroke="#aecbde"/>
+    <ellipse cx="-17" rx="12" ry="34" fill="#7e9db7" stroke="#d0dfed"/>
+    <ellipse cx="-17" rx="9" ry="26" fill="#1d4258" stroke="#cadde6"/>
+  </g>
+</defs>
+<rect width="1000" height="296" rx="15" fill="#102c40"/>
+<rect width="1000" height="296" rx="15" fill="url(#grid)" opacity=".67"/>
+<g stroke="#8eb4c5" stroke-width="1" stroke-dasharray="4 5" opacity=".75">
+  <path d="M125 43V260M325 43V260M675 43V260M875 43V260"/>
+</g>
+<g font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" letter-spacing="1.1" fill="#e6f0f7" text-anchor="middle">
+  <text x="125" y="32">A  /  6204</text><text x="875" y="32">B  /  6004</text>
+  <text x="325" y="32" fill="#91ecdb">HUB 01</text><text x="675" y="32" fill="#91ecdb">HUB 02</text>
+</g>
+<g transform="translate(0 142)">
+  <use xlink:href="#bearing" x="875"/>
+  <path d="M845 -24H858a9 24 0 0 1 0 48H845Z" fill="url(#steel)"/>
+  <path d="M147 -36H852a13 36 0 0 1 0 72H147Z" fill="url(#steel)" stroke="#d2e1eb"/>
+  <use xlink:href="#hub" x="675"/>
+  <path d="M323 -36H635a13 36 0 0 1 0 72H323Z" fill="url(#steel)" stroke="#cfe2ee"/>
+  <use xlink:href="#hub" x="325"/>
+  <path d="M147 -36H285a13 36 0 0 1 0 72H147Z" fill="url(#steel)" stroke="#d2e1eb"/>
+  <ellipse cx="147" rx="13" ry="36" fill="#6f8da2" stroke="#b0cadd"/>
+  <path d="M105 -25H148a9 25 0 0 1 0 50H105Z" fill="url(#steel)"/>
+  <use xlink:href="#bearing" x="125"/>
+  <path d="M98 -25H108a9 25 0 0 1 0 50H98Z" fill="url(#steel)" stroke="#d5e6f1"/>
+  <ellipse cx="98" rx="9" ry="25" fill="#7997ae" stroke="#d0e5f1"/>
+  <path d="M43 0H957" stroke="#fff" stroke-dasharray="21 5 3 5" opacity=".58"/>
+</g>
+<g fill="#b9d1de" stroke="#b9d1de" stroke-width="1.1">
+ <path d="M125 239V260M325 239V260M675 239V260M875 239V260M125 250H875"/>
+ <path d="M125 250l10 -3v6zM325 250l-10 -3v6zM325 250l10 -3v6zM675 250l-10 -3v6zM675 250l10 -3v6zM875 250l-10 -3v6z"/>
+</g>
+<g text-anchor="middle" font-family="Consolas,monospace" fill="#d4e6f2" font-size="17">
+ <text x="225" y="278">80 mm</text><text x="500" y="278">140 mm</text><text x="775" y="278">80 mm</text>
+</g>
+</svg>
+<figcaption>直齿轮传动轴　·　7.5 kW，1,100 r/min。两支承跨距 300 mm，轮毂中心距左支承 80 和 220 mm。</figcaption>
+</figure>
+<p class="screen caption">离线数据回放　/　5 档轴径 × 3 组载荷 × 4 档实体网格。试着从 28.4 切到 28.7，再看 28.8 mm。</p>
+<div class="actions screen">
+<div><span class="group-title" id="diam-label">轴身直径 / mm</span><div class="choices" role="group" aria-labelledby="diam-label" id="diam"></div></div>
+<div><span class="group-title" id="load-label">载荷组合 / 扭矩倍率</span><div class="choices" role="group" aria-labelledby="load-label" id="loads"></div></div>
+<button type="button" id="reset">恢复示例</button></div>
+<noscript>组合 2 下，Ø28.4 mm 的梁位移为 0.14539 mm，带槽轴加密模型为 0.15574 mm。若要切换算例，请在浏览器中启用 JavaScript。</noscript>
+<section class="study">
+<div class="title"><h2>两处轮毂的最大合位移</h2><span id="context"></span></div>
+<div class="chart" role="group" aria-label="五组计算结果，单位毫米，位移限值 0.15 毫米" id="chart"></div>
+<p id="interpret" role="status" aria-live="polite"></p>
+</section>
+<div class="lower">
+<article><h3>01　从初选到复核</h3><p>按位移、轴承寿命和疲劳损伤等条件筛选 181 档轴径，117 档入围，最轻的是 Ø28.4 mm。逐档复核三组载荷，直到 Ø28.8 mm，四档实体网格的位移和扭角才都未超限。</p></article>
+<article><h3>02　为什么仍需验证</h3><p>Ø28.7 mm 的两档带槽网格判定不同。Ø28.8 mm 的最小位移余量也只有约 0.00013 mm。几何、载荷分布和网格都会改变结果，不能把这点差值当成加工余量。</p></article>
+</div>
+<h3>03　机械设计助手如何分工</h3>
+<p style="font-size:14px;margin-bottom:12px">本地 Qwen 辅助解析悬臂梁需求、组织设计解释。Python 程序计算并筛选候选方案，支持轴系装配 STEP 导出、计算报告下载与输入复算。</p>
+<p class="caption" style="margin-bottom:14px">本例用 5 档轴径、3 组载荷和 4 档实体网格对照单轴静力结果。仅供教学与初筛，未经实物验证。</p>
+<footer><a href="https://github.com/litianranlit/mechanical-design-copilot">github.com/litianranlit/mechanical-design-copilot</a>
+<nav><a href="https://github.com/litianranlit/mechanical-design-copilot/blob/main/docs/rotor-review.csv">原始数据 ↗</a><a href="https://github.com/litianranlit/mechanical-design-copilot/blob/main/docs/rotor.md">复算说明 ↗</a>
+<button type="button" class="screen" id="print">打印当前页</button></nav></footer>
+</main>
+<!-- Kept byte-for-byte equivalent to rotor-review.csv after decoding BOM and normalizing newlines. -->
+<script type="text/csv" id="results">
+轴径 mm,网格,组合,梁位移 mm,实体位移 mm,位移上限 mm,梁扭角 °,实体扭角 °,幅值上限 °,判定
+28.4,毛坯中,1,0.0908660191676626,0.0958581384735013,0.15,0.10630672183748589,0.11206609898291503,0.25,两项未超限
+28.4,毛坯中,2,0.14538563066826016,0.15337302155760205,0.15,0.17009075493997744,0.17930575837266455,0.25,位移超限
+28.4,毛坯中,3,0.07650676899724183,0.08113023108094843,0.15,-0.17009075493997744,-0.17930575837264734,0.25,两项未超限
+28.4,毛坯细,1,0.0908660191676626,0.09425257196366245,0.15,0.10630672183748589,0.10891317074996856,0.25,两项未超限
+28.4,毛坯细,2,0.14538563066826016,0.15080411514185982,0.15,0.17009075493997744,0.1742610731999486,0.25,位移超限
+28.4,毛坯细,3,0.07650676899724183,0.07977972797153558,0.15,-0.17009075493997744,-0.17426107319989811,0.25,两项未超限
+28.4,装配轴标准,1,0.0908660191676626,0.09918715671366181,0.15,0.10630672183748589,0.11499199332646587,0.25,两项未超限
+28.4,装配轴标准,2,0.14538563066826016,0.158699450741859,0.15,0.17009075493997744,0.18398718932234562,0.25,位移超限
+28.4,装配轴标准,3,0.07650676899724183,0.08300087283612337,0.15,-0.17009075493997744,-0.1841088597502693,0.25,两项未超限
+28.4,装配轴加密,1,0.0908660191676626,0.09734015023139468,0.15,0.10630672183748589,0.11262379928110582,0.25,两项未超限
+28.4,装配轴加密,2,0.14538563066826016,0.15574424037023152,0.15,0.17009075493997744,0.18019807884976816,0.25,位移超限
+28.4,装配轴加密,3,0.07650676899724183,0.08143421778551078,0.15,-0.17009075493997744,-0.18030634871234383,0.25,两项未超限
+28.5,毛坯中,1,0.08959946738842622,0.09454840276256858,0.15,0.10482253207720173,0.11050499132250549,0.25,两项未超限
+28.5,毛坯中,2,0.14335914782148196,0.15127744442010962,0.15,0.16771605132352274,0.17680798611600868,0.25,位移超限
+28.5,毛坯中,3,0.07544050907310038,0.08002503457232872,0.15,-0.16771605132352274,-0.1768079861160042,0.25,两项未超限
+28.5,毛坯细,1,0.08959946738842622,0.09296212542455164,0.15,0.10482253207720173,0.10739782342133995,0.25,两项未超限
+28.5,毛坯细,2,0.14335914782148196,0.14873940067928265,0.15,0.16771605132352274,0.17183651747414394,0.25,两项未超限
+28.5,毛坯细,3,0.07544050907310038,0.07869083966629366,0.15,-0.16771605132352274,-0.1718365174741392,0.25,两项未超限
+28.5,装配轴标准,1,0.08959946738842622,0.09780173520938541,0.15,0.10482253207720173,0.11334186731257119,0.25,两项未超限
+28.5,装配轴标准,2,0.14335914782148196,0.15648277633501717,0.15,0.16771605132352274,0.18134698770011407,0.25,位移超限
+28.5,装配轴标准,3,0.07544050907310038,0.0818458740150235,0.15,-0.16771605132352274,-0.18145778221777187,0.25,两项未超限
+28.5,装配轴加密,1,0.08959946738842622,0.09602914399408778,0.15,0.10482253207720173,0.11092375374325032,0.25,两项未超限
+28.5,装配轴加密,2,0.14335914782148196,0.15364663039054072,0.15,0.16771605132352274,0.17747800598920083,0.25,位移超限
+28.5,装配轴加密,3,0.07544050907310038,0.08032060757966022,0.15,-0.16771605132352274,-0.1775195267779224,0.25,两项未超限
+28.6,毛坯中,1,0.08835494219351717,0.09326116755861247,0.15,0.10336415384022506,0.1089710559611237,0.25,两项未超限
+28.6,毛坯中,2,0.14136790750962747,0.14921786809378018,0.15,0.16538264614436007,0.17435368953779815,0.25,两项未超限
+28.6,毛坯中,3,0.07439279246140251,0.07893880907272692,0.15,-0.16538264614436007,-0.17435368953776337,0.25,两项未超限
+28.6,毛坯细,1,0.08835494219351717,0.09169396818890797,0.15,0.10336415384022506,0.10590888241549108,0.25,两项未超限
+28.6,毛坯细,2,0.14136790750962747,0.14671034910225278,0.15,0.16538264614436007,0.16945421186478501,0.25,两项未超限
+28.6,毛坯细,3,0.07439279246140251,0.07762074385445145,0.15,-0.16538264614436007,-0.169454211864754,0.25,两项未超限
+28.6,装配轴标准,1,0.08835494219351717,0.09637168992160938,0.15,0.10336415384022506,0.11159025289294439,0.25,两项未超限
+28.6,装配轴标准,2,0.14136790750962747,0.1541947038745753,0.15,0.16538264614436007,0.1785444046287108,0.25,位移超限
+28.6,装配轴标准,3,0.07439279246140251,0.08070126651925197,0.15,-0.16538264614436007,-0.17865066528877943,0.25,两项未超限
+28.6,装配轴加密,1,0.08835494219351717,0.09475222898622236,0.15,0.10336415384022506,0.10941973082093223,0.25,两项未超限
+28.6,装配轴加密,2,0.14136790750962747,0.1516035663779557,0.15,0.16538264614436007,0.17507156931349177,0.25,位移超限
+28.6,装配轴加密,3,0.07439279246140251,0.07925889253725828,0.15,-0.16538264614436007,-0.175065876446341,0.25,两项未超限
+28.7,毛坯中,1,0.08713198550079403,0.0919959714917129,0.15,0.10193105032985064,0.10746372557061597,0.25,两项未超限
+28.7,毛坯中,2,0.13941117680127044,0.1471935543867404,0.15,0.16308968052776102,0.1719419609129858,0.25,两项未超限
+28.7,毛坯中,3,0.07336323352087398,0.07787116575611797,0.15,-0.16308968052776102,-0.17194196091299857,0.25,两项未超限
+28.7,毛坯细,1,0.08713198550079403,0.09044763979479258,0.15,0.10193105032985064,0.10444579499317753,0.25,两项未超限
+28.7,毛坯细,2,0.13941117680127044,0.14471622367166814,0.15,0.16308968052776102,0.16711327198908377,0.25,两项未超限
+28.7,毛坯细,3,0.07336323352087398,0.0765690524775723,0.15,-0.16308968052776102,-0.16711327198906206,0.25,两项未超限
+28.7,装配轴标准,1,0.08713198550079403,0.0950322133252053,0.15,0.10193105032985064,0.10997669127045215,0.25,两项未超限
+28.7,装配轴标准,2,0.13941117680127044,0.1520515413203286,0.15,0.16308968052776102,0.1759627060327239,0.25,位移超限
+28.7,装配轴标准,3,0.07336323352087398,0.07952488385461072,0.15,-0.16308968052776102,-0.17608111374374996,0.25,两项未超限
+28.7,装配轴加密,1,0.08713198550079403,0.09346866480572791,0.15,0.10193105032985064,0.10789038188974638,0.25,两项未超限
+28.7,装配轴加密,2,0.13941117680127044,0.14954986368916462,0.15,0.16308968052776102,0.17262461102359417,0.25,两项未超限
+28.7,装配轴加密,3,0.07336323352087398,0.07818650565118226,0.15,-0.16308968052776102,-0.17267356331883668,0.25,两项未超限
+28.8,毛坯中,1,0.0859301503041,0.09075236416891415,0.15,0.10052269772860008,0.10598244663322444,0.25,两项未超限
+28.8,毛坯中,2,0.13748824048656003,0.14520378267026257,0.15,0.16083631636576012,0.16957191461315935,0.25,两项未超限
+28.8,毛坯中,3,0.07235145593467479,0.07682172504597495,0.15,-0.16083631636576012,-0.16957191461313548,0.25,两项未超限
+28.8,毛坯细,1,0.0859301503041,0.08922269083426101,0.15,0.10052269772860008,0.10300802191909694,0.25,两项未超限
+28.8,毛坯细,2,0.13748824048656003,0.1427563053348177,0.15,0.16083631636576012,0.16481283507055594,0.25,两项未超限
+28.8,毛坯细,3,0.07235145593467479,0.07553538679092335,0.15,-0.16083631636576012,-0.16481283507051708,0.25,两项未超限
+28.8,装配轴标准,1,0.0859301503041,0.09366806151946346,0.15,0.10052269772860008,0.1083941820096276,0.25,两项未超限
+28.8,装配轴标准,2,0.13748824048656003,0.14986889843114146,0.15,0.16083631636576012,0.17343069121540444,0.25,两项未超限
+28.8,装配轴标准,3,0.07235145593467479,0.07843369804798953,0.15,-0.16083631636576012,-0.17354134745489863,0.25,两项未超限
+28.8,装配轴加密,1,0.0859301503041,0.09208127419486059,0.15,0.10052269772860008,0.10643079191132697,0.25,两项未超限
+28.8,装配轴加密,2,0.13748824048656003,0.147330038711777,0.15,0.16083631636576012,0.17028926705812375,0.25,两项未超限
+28.8,装配轴加密,3,0.07235145593467479,0.07708699319969199,0.15,-0.16083631636576012,-0.17038286124291233,0.25,两项未超限
+</script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const data = byId("results").textContent.trim().split(/\r?\n/).slice(1).map(line => {
+  const [d, grid, n, beam, solid, limit] = line.split(",");
+  return {d, grid, n, beam: Number(beam), solid: Number(solid), limit: Number(limit)};
+});
+const labels = {"毛坯中":"毛坯 · 中等","毛坯细":"毛坯 · 加密","装配轴标准":"带槽轴 · 标准","装配轴加密":"带槽轴 · 加密"};
+const selected = {diam:"28.4", loads:"2"};
+const factors = {"1":"1.0","2":"1.6","3":"−1.6"};
+function choices(id, keys) {
+  for (const k of keys) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = id === "diam" ? k : k + " / " + factors[k];
+    button.dataset.key = k;
+    button.addEventListener("click", () => {selected[id] = k; show();});
+    byId(id).append(button);
+  }
+}
+function addRow(label, kind, value, limit, first) {
+  const row = document.createElement("div");
+  row.className = "row";
+  row.dataset.high = String(value > limit);
+  row.innerHTML = '<div class="series"><span></span><small></small></div><div class="track"><div class="fill"></div></div><strong></strong><b></b>';
+  row.querySelector(".series span").textContent = label;
+  row.querySelector("small").textContent = kind;
+  row.querySelector(".fill").style.width = value / .17 * 100 + "%";
+  row.querySelector("strong").textContent = value.toFixed(5);
+  row.querySelector("b").textContent = value > limit ? "超限" : "未超限";
+  if (first) {
+    const text = document.createElement("span");
+    text.className = "limit";
+    text.textContent = "限值 " + limit.toFixed(2) + " mm";
+    row.querySelector(".track").append(text);
+  }
+  byId("chart").append(row);
+}
+function show() {
+  for (const id of Object.keys(selected)) {
+    for (const b of byId(id).children) b.setAttribute("aria-pressed", String(b.dataset.key === selected[id]));
+  }
+  const rows = data.filter(r => r.d === selected.diam && r.n === selected.loads);
+  const {beam, limit} = rows[0];
+  byId("context").textContent = "Ø" + selected.diam + " mm　·　组合 " + selected.loads + "　·　单位 mm";
+  byId("chart").replaceChildren();
+  addRow("梁模型","",beam,limit,true);
+  for (const r of rows) addRow(labels[r.grid],r.grid.startsWith("毛坯") ? "Hex8" : "Tet10",r.solid,limit,false);
+  const count = rows.filter(r => r.solid > limit).length;
+  const keyed = rows.filter(r => r.grid.startsWith("装配轴"));
+  const next = byId("interpret");
+  next.dataset.high = String(count > 0);
+  if (count === 0) {
+    const gap = limit - Math.max(beam, ...rows.map(r => r.solid));
+    next.textContent = "当前组合的五组位移都未超限，最小余量为 " + gap.toFixed(5) + " mm。" +
+      (selected.loads === "2" ? "还应检查其他载荷、扭角和模型误差。" : "换到组合 2，再检查正向高载时的结果。");
+  } else if (keyed[0].solid > limit && keyed[1].solid <= limit) {
+    next.textContent = "两档带槽网格的判定不同。标准网格超限，加密网格未超限。这个候选对网格敏感，需要进一步复核。";
+  } else {
+    next.textContent = "梁模型未超限，" + count + " 档实体网格超限。带槽轴加密模型超出限值 " +
+      (keyed[1].solid - limit).toFixed(5) + " mm。";
+  }
+}
+choices("diam", new Set(data.map(r => r.d)));
+choices("loads", Object.keys(factors));
+byId("reset").onclick = () => {selected.diam="28.4"; selected.loads="2"; show();};
+byId("print").onclick = () => window.print();
+show();
+</script>
+</body>
+</html>

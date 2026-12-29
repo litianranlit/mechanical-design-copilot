@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1000 296" role="img" aria-labelledby="layout-title layout-desc">
+<title id="layout-title">双轮毂阶梯轴与两端支承</title>
+<desc id="layout-desc">A、B 支承中心距 300 mm，两个轮毂的中心位于 80 mm 和 220 mm。仅示意位置和配合关系。</desc>
+<defs>
+  <pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M25 0H0V25" stroke="#325163" fill="none" stroke-width=".7"/></pattern>
+  <linearGradient id="steel" x2="0" y2="1">
+    <stop stop-color="#90a8ba"/><stop offset=".12" stop-color="#e6f1f7"/><stop offset=".32" stop-color="#a0bbcf"/><stop offset=".55" stop-color="#7b95af"/><stop offset=".7" stop-color="#405f78"/><stop offset=".92" stop-color="#597991"/><stop offset="1" stop-color="#98adbd"/>
+  </linearGradient>
+  <linearGradient id="sea" x2="0" y2="1">
+    <stop stop-color="#4eaea8"/><stop offset=".14" stop-color="#83e1ce"/><stop offset=".28" stop-color="#3bb0a7"/><stop offset=".56" stop-color="#167c83"/><stop offset=".86" stop-color="#125766"/><stop offset="1" stop-color="#21858a"/>
+  </linearGradient>
+  <linearGradient id="face" x2="1" y2=".6"><stop stop-color="#48aea8"/><stop offset="1" stop-color="#126b77"/></linearGradient>
+  <g id="hub" stroke-linejoin="round">
+    <path d="M-40 -76H40a27 76 0 0 1 0 152H-40Z" fill="url(#sea)" stroke="#7ce3d4"/>
+    <path d="M-40 -71H42M-40 -62H42" stroke="#a7f8e8" opacity=".45"/>
+    <ellipse cx="-40" rx="27" ry="76" fill="url(#face)" stroke="#a0f6e6" stroke-width="1.6"/>
+    <ellipse cx="-40" rx="24" ry="70" fill="none" stroke="#479e9c"/>
+    <ellipse cx="-40" rx="15" ry="42" fill="#123f4d" stroke="#7bded1"/>
+    <path d="M-45 -35V-46H-37V-35" fill="#ffd391" stroke="#ffe4a8"/>
+    <path d="M36 -75a26 75 0 0 1 0 150" fill="none" stroke="#1d757b"/>
+  </g>
+  <g id="bearing">
+    <path d="M-17 -54H17a19 54 0 0 1 0 108H-17Z" stroke="#c6ddeb" fill="url(#steel)"/>
+    <path d="M13 -53a18 53 0 0 1 0 106" fill="none" stroke="#647e98"/>
+    <ellipse cx="-17" rx="19" ry="54" fill="#7895ae" stroke="#dae9f4" stroke-width="1.5"/>
+    <ellipse cx="-17" rx="16" ry="46" fill="#163b54" stroke="#aecbde"/>
+    <ellipse cx="-17" rx="12" ry="34" fill="#7e9db7" stroke="#d0dfed"/>
+    <ellipse cx="-17" rx="9" ry="26" fill="#1d4258" stroke="#cadde6"/>
+  </g>
+</defs>
+<rect width="1000" height="296" rx="15" fill="#102c40"/>
+<rect width="1000" height="296" rx="15" fill="url(#grid)" opacity=".67"/>
+<g stroke="#8eb4c5" stroke-width="1" stroke-dasharray="4 5" opacity=".75">
+  <path d="M125 43V260M325 43V260M675 43V260M875 43V260"/>
+</g>
+<g font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" letter-spacing="1.1" fill="#e6f0f7" text-anchor="middle">
+  <text x="125" y="32">A  /  6204</text><text x="875" y="32">B  /  6004</text>
+  <text x="325" y="32" fill="#91ecdb">HUB 01</text><text x="675" y="32" fill="#91ecdb">HUB 02</text>
+</g>
+<g transform="translate(0 142)">
+  <use xlink:href="#bearing" x="875"/>
+  <path d="M845 -24H858a9 24 0 0 1 0 48H845Z" fill="url(#steel)"/>
+  <path d="M147 -36H852a13 36 0 0 1 0 72H147Z" fill="url(#steel)" stroke="#d2e1eb"/>
+  <use xlink:href="#hub" x="675"/>
+  <path d="M323 -36H635a13 36 0 0 1 0 72H323Z" fill="url(#steel)" stroke="#cfe2ee"/>
+  <use xlink:href="#hub" x="325"/>
+  <path d="M147 -36H285a13 36 0 0 1 0 72H147Z" fill="url(#steel)" stroke="#d2e1eb"/>
+  <ellipse cx="147" rx="13" ry="36" fill="#6f8da2" stroke="#b0cadd"/>
+  <path d="M105 -25H148a9 25 0 0 1 0 50H105Z" fill="url(#steel)"/>
+  <use xlink:href="#bearing" x="125"/>
+  <path d="M98 -25H108a9 25 0 0 1 0 50H98Z" fill="url(#steel)" stroke="#d5e6f1"/>
+  <ellipse cx="98" rx="9" ry="25" fill="#7997ae" stroke="#d0e5f1"/>
+  <path d="M43 0H957" stroke="#fff" stroke-dasharray="21 5 3 5" opacity=".58"/>
+</g>
+<g fill="#b9d1de" stroke="#b9d1de" stroke-width="1.1">
+ <path d="M125 239V260M325 239V260M675 239V260M875 239V260M125 250H875"/>
+ <path d="M125 250l10 -3v6zM325 250l-10 -3v6zM325 250l10 -3v6zM675 250l-10 -3v6zM675 250l10 -3v6zM875 250l-10 -3v6z"/>
+</g>
+<g text-anchor="middle" font-family="Consolas,monospace" fill="#d4e6f2" font-size="17">
+ <text x="225" y="278">80 mm</text><text x="500" y="278">140 mm</text><text x="775" y="278">80 mm</text>
+</g>
+</svg>

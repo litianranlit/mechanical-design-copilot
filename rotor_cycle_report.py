@@ -129,12 +129,14 @@ def yielded(frame):
     return bool(frame.alpha.max()>1.e-12)
 
 
-def metal_text(run):
+def metal_text(run,*,shaft_only=False):
     last = run.frames[-1]
-    peak = max(f.vm.max() for f in run.frames)
-    result = f"峰值等效应力 {peak:.6g} MPa，初始屈服强度 {run.study.plan.spec.yield_mpa:g} MPa。"
-    if yielded(last):
-        return result+f"发生塑性变形，末步最大累积等效塑性应变 {100*last.alpha.max():.6g}%。卸载后仍保留材料历史。"
+    cells = run.model.regions==0 if shaft_only else slice(None)
+    peak = max(f.vm[cells].max() for f in run.frames)
+    strain = last.alpha[cells].max()
+    result = ("仅统计阶梯轴。" if shaft_only else "")+f"峰值等效应力 {peak:.6g} MPa，初始屈服强度 {run.study.plan.spec.yield_mpa:g} MPa。"
+    if strain>1.e-12:
+        return result+f"发生塑性变形，末步最大累积等效塑性应变 {100*strain:.6g}%。卸载后仍保留材料历史。"
     return result+"本次离散载荷历程未检出塑性累积，仍需复核网格和实际材料曲线。"
 
 
@@ -153,8 +155,31 @@ def summary(run):
             f"{len(run.frames)-1} 个时间步。"+heat_text(run)+friction_text(run)+metal_text(run))
 
 
+# 仅规范化完整的只读问句。含改参要求或多重意图的句子继续交给原命令处理。
+_QUESTIONS = {
+    "哪里应力最集中": "应力集中在哪",
+    "应力最集中的位置在哪": "应力集中在哪",
+    "这根轴发生屈服了吗": "轴有没有屈服",
+    "轴发生屈服了吗": "轴有没有屈服",
+    "这根轴有没有屈服": "轴有没有屈服",
+    "发生屈服了吗": "有没有屈服",
+    "有没有发生屈服": "有没有屈服",
+    "最高温度是多少": "最高温度",
+    "最高温度有多高": "最高温度",
+    "温度最高是多少": "最高温度",
+    "最大塑性应变在哪": "塑性峰值在哪",
+    "最大塑性应变在哪里": "塑性峰值在哪",
+    "塑性应变峰值在哪里": "塑性峰值在哪",
+    "哪个地方发生了滑移": "哪里滑移",
+    "哪里发生了滑移": "哪里滑移",
+    "哪里发生滑移": "哪里滑移",
+}
+
+
 def question(run,text,*,view=None):
     q = compact_query(text).strip("。?!")
+    q = q.removeprefix("请问").lstrip(",")
+    q = _QUESTIONS.get(q,q)
     if q in ("分方向复核","哪个方向更敏感","轴向还是径向"):
         if not run or not run.adaptive:
             return "请在二次网格完成自适应加密和分方向复核，或使用 --quadratic --adapt-directions。"
@@ -208,7 +233,7 @@ def question(run,text,*,view=None):
         if not found:
             return "请在「整机瞬态」计算后选择相应对照，或使用 --machine-check "+(kind or "both")+"。"
         return "".join(found)+CHECK_NOTE
-    if q not in ("整机分析","整机摩擦","哪里滑移","摩擦发热","瞬态温度","最高温度","有没有屈服","弹塑性","塑性变形","残余塑性"):
+    if q not in ("整机分析","整机摩擦","哪里滑移","摩擦发热","瞬态温度","最高温度","有没有屈服","轴有没有屈服","弹塑性","塑性变形","残余塑性"):
         return None
     if run is None:
         return "请先在「整机瞬态」计算当前装配，或在命令行使用 --machine。"
@@ -223,7 +248,7 @@ def question(run,text,*,view=None):
         return prefix+heat_text(run)
     if q=="整机分析":
         return prefix+summary(run)
-    return prefix+metal_text(run)
+    return prefix+metal_text(run,shaft_only=q=="轴有没有屈服")
 
 
 def selected(run,view):

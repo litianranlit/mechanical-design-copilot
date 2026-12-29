@@ -1,18 +1,16 @@
 # Mechanical Design Copilot · Cantilevers and stepped shafts
 
-The [curved assembly study](docs/quadratic.md) uses rational 27-node hexahedra with circular cylindrical boundaries. Run `.\run.cmd rotor --confirm --quadratic --load-scale 4 --machine-check both --machine-zip curved.zip` to reproduce the [time and angular study](docs/quadratic.zip). Use `--adapt-rounds 3 --adapt-directions` in place of `--machine-check both` for the [axial and radial study](docs/quadratic-adaptive.zip). The example passes two consecutive circumferential checks at 5%. Local plastic strain still changes appreciably near a hub edge. The reported local to nominal stress ratio includes contact and plasticity and should not be used as an elastic design factor.
+A local Python application for comparing beam sections and shaft designs from Chinese inputs. It screens candidates, checks bearing life and fatigue, and exports models and calculation reports. Optional Qwen3-4B assists with input interpretation and explanations.
 
-The [adaptive assembly study](docs/adaptive.md) selects axial intervals and radial layers from the computed plastic strain field. Run `.\run.cmd rotor --confirm --load-scale 4 --adapt-angle --machine-zip adaptive.zip` to reproduce the [24-sector study](docs/adaptive.zip). Use `--adapt-sectors 32` for an additional circumferential check. From 24 to 32 sectors the peak strain changed by 5.97% and its volume integral by 14.11%. Both remain above the default 5% threshold.
+[中文说明](README.md) · [One-page case study, Chinese](docs/shaft-case.pdf) · [Offline interactive example, Chinese](docs/shaft-case.html) · [Raw results](docs/rotor-review.csv)
 
-The [transient assembly study](docs/machine.md) connects the stepped shaft, two hubs and both supports in one 3D system with friction, heat feedback and J2 plasticity. Run `.\run.cmd rotor --confirm --machine-zip machine.zip` with the simulation dependencies installed. The [overload example](docs/machine.zip) is for numerical study only. Keys and bearing internals are idealized.
+![Stepped shaft with two hubs and a 300 mm bearing span](docs/shaft-layout.svg)
 
-Add `--machine-check time` to halve each time interval along the original load path. Use `--machine-check mesh` to compare grid levels 2 and 4, or `--machine-check both` for two independent reruns. The ZIP includes a comparison table and the additional histories. In the fourfold load example, peak accumulated plastic strain dropped by 44.6% on the finer grid. Two resolutions alone cannot establish convergence.
+## When the beam model passes but the solid model fails
 
-The [advanced shaft study](docs/advanced.md) adds local nonlinear 3D shaft–hub contact, steady thermal stress, gyroscopic critical speeds and an iterative Gaussian-process search. Install `requirements-simulation.txt`, then run `.\run.cmd rotor --confirm --optimize --advanced-zip study.zip`. An optional local Qwen model can choose a trial from a shortlist. The solver checks each candidate across the load cases and rechecks a finalist on another contact mesh. Explore the [worked example](docs/advanced.zip), [thermal cutaway](docs/thermal.png) and [Campbell diagram](docs/campbell.png). These are educational local models with prescribed heat loads and cold-state rotor properties.
+For a 7.5 kW shaft at 1,100 rpm, 117 of 181 diameters passed the initial screen. At the lightest candidate, **28.4 mm**, the beam model predicted **0.14539 mm** of hub displacement in load case 2. The refined solid model with keyways predicted **0.15574 mm**, above the 0.15 mm limit.
 
-The [assembly dynamics example](docs/dynamics.md) covers two unilateral shaft–hub interfaces, axial clamping and separation, transverse modes and synchronous imbalance response. Run `.\run.cmd rotor --confirm --dynamics` with NumPy installed. The [sample ZIP](docs/motion.zip) includes an HTML report, input files and CSV tables. This reduced model omits full 3D contact, bearing internal preload and gyroscopic effects.
-
-[中文说明](README.md) · [Chinese walkthrough](docs/learn.md) · [Short demo of an earlier build](docs/demo.webm) · [Sample calculation report](docs/comparison40.html)
+Download the [HTML file](docs/shaft-case.html) with **Download raw file** and open it locally. Select case 2 and compare 28.4, 28.7 and 28.8 mm. The page replays 60 recorded checks across five diameters, three load cases and four solid meshes. The two keyed meshes disagree at 28.7 mm. At 28.8 mm all four meshes pass the displacement and twist screens across the three cases, with only about 0.00013 mm of displacement margin. Geometry, load transfer and discretization differ across the models. The result still needs convergence and boundary-condition checks.
 
 **Shaft assemblies and finite elements**　Open `?part=rotor` on the local web app or run `py -3.12 -X utf8 -S launcher.py rotor` to preview the inputs. Append `--confirm --fine` after reviewing them. The standard library covers radial bearing selection, rotating bending fatigue, layout, beam elements and a reproducible [design package](docs/rotor-study.zip).
 
@@ -41,6 +39,22 @@ To preview the same design with Python 3.12 and only its standard library, run `
 Which of three rectangular sections gives the lightest beam within a deflection limit? This Windows teaching project turns a supported Chinese description into seven editable inputs. Review the load case and units, compare the sections, then select a row to inspect its 3D geometry, displacement and report. The interface and generated explanations are in Chinese.
 
 ![A selected section with the deformed centreline overlaid on the cantilever](docs/overlay.png)
+
+## Further shaft studies
+
+The [curved assembly study](docs/quadratic.md) uses rational 27-node hexahedra with circular cylindrical boundaries. Run `.\run.cmd rotor --confirm --quadratic --load-scale 4 --machine-check both --machine-zip curved.zip` to reproduce the [time and angular study](docs/quadratic.zip). Use `--adapt-rounds 3 --adapt-directions` in place of `--machine-check both` for the [axial and radial study](docs/quadratic-adaptive.zip). The example passes two consecutive circumferential checks at 5%. Local plastic strain still changes appreciably near a hub edge. The reported local to nominal stress ratio includes contact and plasticity and should not be used as an elastic design factor.
+
+The [adaptive assembly study](docs/adaptive.md) selects axial intervals and radial layers from the computed plastic strain field. Run `.\run.cmd rotor --confirm --load-scale 4 --adapt-angle --machine-zip adaptive.zip` to reproduce the [24-sector study](docs/adaptive.zip). Use `--adapt-sectors 32` for an additional circumferential check. From 24 to 32 sectors the peak strain changed by 5.97% and its volume integral by 14.11%. Both remain above the default 5% threshold.
+
+The [transient assembly study](docs/machine.md) connects the stepped shaft, two hubs and both supports in one 3D system with friction, heat feedback and J2 plasticity. Run `.\run.cmd rotor --confirm --machine-zip machine.zip` with the simulation dependencies installed. The [overload example](docs/machine.zip) is for numerical study only. Keys and bearing internals are idealized.
+
+Add `--machine-check time` to halve each time interval along the original load path. Use `--machine-check mesh` to compare grid levels 2 and 4, or `--machine-check both` for two independent reruns. The ZIP includes a comparison table and the additional histories. In the fourfold load example, peak accumulated plastic strain dropped by 44.6% on the finer grid. Two resolutions alone cannot establish convergence.
+
+The [advanced shaft study](docs/advanced.md) adds local nonlinear 3D shaft–hub contact, steady thermal stress, gyroscopic critical speeds and an iterative Gaussian-process search. Install `requirements-simulation.txt`, then run `.\run.cmd rotor --confirm --optimize --advanced-zip study.zip`. An optional local Qwen model can choose a trial from a shortlist. The solver checks each candidate across the load cases and rechecks a finalist on another contact mesh. Explore the [worked example](docs/advanced.zip), [thermal cutaway](docs/thermal.png) and [Campbell diagram](docs/campbell.png). These are educational local models with prescribed heat loads and cold-state rotor properties.
+
+The [assembly dynamics example](docs/dynamics.md) covers two unilateral shaft–hub interfaces, axial clamping and separation, transverse modes and synchronous imbalance response. Run `.\run.cmd rotor --confirm --dynamics` with NumPy installed. The [sample ZIP](docs/motion.zip) includes an HTML report, input files and CSV tables. This reduced model omits full 3D contact, bearing internal preload and gyroscopic effects.
+
+[中文说明](README.md) · [Chinese walkthrough](docs/learn.md) · [Short demo of an earlier build](docs/demo.webm) · [Sample calculation report](docs/comparison40.html)
 
 ## Select a material, section and dimensions together
 

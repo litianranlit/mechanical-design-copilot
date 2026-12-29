@@ -1,48 +1,34 @@
-# Mechanical Design Copilot
+# Mechanical Design Copilot · 机械设计助手
 
-**第十三阶段 · 圆柱曲面和局部应力集中** 在“整机瞬态”选择“二次 · 27 节点圆柱曲面”。查看轴肩、轮毂边缘的应力曲线，也可以拆开轴向和径向加密，查清塑性峰值为什么还在变。四倍载荷算例的周向变化已连续两档低于 5%，局部加密仍未达标。[实测与复算](docs/quadratic.md) · [周向与时间步](docs/quadratic.zip) · [分方向复核](docs/quadratic-adaptive.zip)
+用中文描述悬臂梁或传动轴需求，确认参数后比较尺寸、检查约束，并导出三维模型与计算报告。项目在本机运行，Python 负责计算，可选的本地 Qwen3-4B 辅助理解输入和解释结果。
 
-**第十二阶段 · 塑性应变随网格改变多少？** 在“整机瞬态”完成计算，运行“自适应加密与收敛分析”。对照峰值位置、塑性区体积、应变体积积分，并按需追加周向复核。四倍载荷示例在 32 段时仍未达到默认 5% 阈值。[操作与实测结果](docs/adaptive.md) · [24 段示例](docs/adaptive.zip) · [32 段示例](docs/adaptive32.zip)
+**[一页项目介绍 PDF](docs/shaft-case.pdf)** · [离线交互演示](docs/shaft-case.html) · [原始数据](docs/rotor-review.csv) · [安装](docs/windows.md) · [English](README.en.md)
 
-**卸载后还会留下变形吗？** 在轴系联算中进入“整机瞬态”。整根阶梯轴、双轮毂和两端支承共同求解，逐步查看四处接触面的摩擦滑移、升温与累积塑性应变。[第十一阶段教程与适用范围](docs/machine.md) · [四倍载荷教学算例](docs/machine.zip)
+![直齿轮传动轴示意图，支承跨距 300 mm，两个轮毂的中心距左支承 80 和 220 mm](docs/shaft-layout.svg)
 
-计算后可点“时间步减半”或“对照网格 4”，再追问“整机精度”。[四倍载荷的对照结果](docs/machine.md#时间步与网格对照)显示，局部塑性应变对网格很敏感。
+## 梁模型通过的轴径，三维复核也能通过吗？
 
-[English](README.en.md) · [下载源码 ZIP](https://github.com/litianranlit/mechanical-design-copilot/archive/refs/heads/main.zip) · [Windows 安装](docs/windows.md) · [验证记录](docs/validation.md)
+在 7.5 kW、1,100 r/min 的直齿轮教学算例中，按 0.1 mm 步长检查 **181 档轴径**。结合轮毂位移、轴承寿命、疲劳损伤及装配约束，117 档入围。按轴毛坯质量排序，最轻的 Ø28.4 mm 在三维复核中超出了 **0.15 mm** 的轮毂合位移限值。
 
-用中文描述悬臂梁或阶梯轴的设计要求，核对参数后比较候选尺寸。轴系工作区可选轴承、估算疲劳损伤、查看多零件装配，并用梁单元和两类三维实体单元复核。网页在本机运行，支持离线计算。语言模型可选，无需 API 密钥。
+| 轴径 | 梁模型 | 带槽轴标准网格 | 带槽轴加密网格 | 组合 2 的判断 |
+| --- | ---: | ---: | ---: | --- |
+| Ø28.4 mm | 0.14539 | 0.15870 | 0.15574 | 两档带槽轴都超限 |
+| Ø28.7 mm | 0.13941 | 0.15205 | 0.14955 | 两档网格判定不同 |
+| Ø28.8 mm | 0.13749 | 0.14987 | 0.14733 | 两档均未超限，余量很小 |
 
-**为了减振，值得多用多少材料？** 在“轴系联算与三维有限元”中进入“热接触与优化”。查看两处局部三维接触的压力和温度场、坎贝尔图与同步交点。选择“减振优先”，让程序逐轮试算轴径和过盈量，复查全部载荷组合及相邻接触网格。本机 Qwen 可以参与选点。
+表内位移单位为 mm。扫描 5 档轴径、3 组载荷和 4 档实体网格，共 [60 条复核记录](docs/rotor-review.csv)。Ø28.8 mm 是本次扫描中四档网格下位移和相对扭角均未超限的首项。最小位移余量仅约 0.00013 mm，仍需检查网格和边界条件。几何、载荷分配和离散方式均有差异，无法把偏差全部归因于键槽。
 
-[进阶操作与模型边界](docs/advanced.md) · [下载示例与迭代记录](docs/advanced.zip) · [温度剖面](docs/thermal.png) · [临界转速图](docs/campbell.png)
+**免安装演示**　打开 [HTML 文件](docs/shaft-case.html)，在 GitHub 上点 **Download raw file**，用浏览器打开下载的文件。保持组合 2，依次切换 28.4、28.7、28.8 mm。页面回放内嵌数据，可断网使用。选择“打印当前页”可保存所选组合。
 
-**轮毂配合怎样影响振动？** 进入轴系联算，选择“接触与振动”。可以调整过盈、紧固件预紧、沉降与不平衡量，观察接触压力、夹紧余量、横向振型和同步振动轨迹。查看[操作与模型边界](docs/dynamics.md)或[下载计算报告](docs/motion.zip)。采用降阶装配模型，未求解整机三维接触。
+[复算步骤与假设](docs/rotor.md) · [九实体装配 STEP](docs/rotor-30.step) · [爆炸图](docs/rotor.png) · [三维有限元结果](docs/rotor-solid.png) · [示例输入与报告](docs/rotor-study.zip)
 
-**轴径还能减小多少？** 直齿轮教学算例按原始九档初选 Ø30 mm。细化到 0.1 mm 后，梁和寿命联算给出 Ø28.4 mm。但带键槽的装配轴在加密网格下算到 0.15574 mm，已超过 0.15 mm 的轮毂位移限值。试着切换直径，比较不同模型的判断。
+## 怎么复算
 
-[轴系联算与三维仿真教程](docs/rotor.md) · [联算包](docs/rotor-study.zip) · [九实体 STEP](docs/rotor-30.step) · [装配爆炸图](docs/rotor.png) · [有限元结果](docs/rotor-solid.png) · [逐组对照 CSV](docs/rotor-review.csv)
-
-试问「组合2占比改为40%会怎样」。程序会同时列出保留原轴承的寿命、重新选型的型号和轴的疲劳损伤。预演不会改动原设计。
-
-**为什么同一根轴在正转和反转时会弯得不一样？** 下面的中间轴上装有两只直齿轮。扭矩换向后，橙色切向力反向，绿色分离力仍指向远离配对轮的一侧。在这组假设下，Ø30 mm 轴身的最大轮毂合位移由 0.117 mm 变为 0.061 mm。
-
-![正向传递 104.174 N·m 时，两个轮的切向力和径向分离力](docs/gear-forward.svg)
-
-[对照反向受力图](docs/gear-reverse.svg) · [查看网页效果](docs/gears.png) · [下载完整设计示例](docs/gear-kit.zip) · [手算步骤](docs/shaft.md)
-
-> 仅用于教学和方案初筛。示例载荷谱、材料曲线与缺口系数为教学假设。轴承按单套纯径向载荷初选，疲劳估算包含外推。单轴实体分析只求解轴本体，整机瞬态另含轮毂和等效支承。接触、振动与配合模型仍需实测校核，未核算齿面、齿根强度及制造公差，不能据此判断生产或运行安全。
-
-## 五分钟试用
-
-**先试轴系联算**　在项目根目录打开 PowerShell，运行 `py -3.12 -X utf8 -S launcher.py rotor` 预览，核对后追加 `--confirm --fine`。网页中从“轴系联算与三维有限元”进入，或在本机地址后加 `?part=rotor`。基础联算和梁有限元只需标准库。三维求解与装配 STEP 的依赖另装，详见[安装与示例](docs/rotor.md)。
-
-**先看结果**　下载[直齿轮示例 ZIP](docs/gear-kit.zip)，解压后用浏览器打开 `shaft.html`，也可保留原 ZIP 在传动轴页面恢复。包里还有全部候选的组合表、梁单元复核表、受力图和 STEP、DXF、STL 文件。
-
-**只装了 Python**　在项目根目录打开 PowerShell，用 Python 3.12 预览示例。核对参数后执行第二条命令。两步都只使用标准库。
+在 Windows PowerShell 中进入[源码](https://github.com/litianranlit/mechanical-design-copilot/archive/refs/heads/main.zip)所在目录。以下两步只用 Python 3.12 标准库，先预览，再确认并细化。输出的初选结果与三维复核分开给出。
 
 ```powershell
-py -3.12 -X utf8 -S launcher.py shaft --example gears
-py -3.12 -X utf8 -S launcher.py shaft --example gears --confirm --ask "为什么反向结果不同" --fine
+py -3.12 -X utf8 -S launcher.py rotor
+py -3.12 -X utf8 -S launcher.py rotor --confirm --fine --ask "哪个组合最伤轴"
 ```
 
 **使用本机网页**　在 Windows x64 上安装 Python 3.12 后，在含 `run.cmd` 的文件夹运行以下命令。第二步从包源安装依赖。已有项目环境时只需执行最后一条。
@@ -53,7 +39,21 @@ py -3.12 -m venv .venv
 .\run.cmd web
 ```
 
-打开终端显示的本机网址，点击「打开阶梯传动轴设计」→「载入直齿轮正反转示例」→「确认并校核传动轴」。9 个候选中 5 个入围，按质量选 Ø30 mm。试试「组合2怎么算的」「哪项最接近上限」，再把「组合2改为1.2倍」发到对话框。重新确认后，首选变为 Ø28 mm。
+在“轴系联算与三维有限元”确认联算，先看原始 9 档中的首选 Ø30 mm，再点“按 0.1 mm 逐档联算”。试问“组合2占比改为40%会怎样”，观察轴承重新选型和疲劳损伤变化。预演不会改写原始工况。
+
+<details>
+<summary>安装可选的仿真依赖，重新计算上面的 60 条对照数据</summary>
+
+在已建好网页环境的目录运行下列命令。请使用新的 CSV 文件名，以免覆盖已有结果。复算可能需要数分钟。不同网格库版本的结果可能略有差异。
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements-simulation.txt
+.\run.cmd rotor --confirm --scan-assembly --comparison review.csv
+```
+
+[试算与停止条件](rotor_review.py) · [Hex8 毛坯求解器](rotor_solid.py) · [Tet10 带槽轴求解器](rotor_tetra.py) · [验证记录](docs/validation.md)
+
+</details>
 
 ## 选择想试的设计任务
 
@@ -69,11 +69,25 @@ py -3.12 -m venv .venv
 
 [传动轴界面](docs/shaft.png) · [联合选型界面](docs/combined.png) · [悬臂梁早期演示视频](docs/demo.webm) · [轴 STEP](docs/shaft28.step) · [组合 CSV](docs/shaft28.csv)
 
+## 进一步分析
+
+| 想解决的问题 | 方法与算例 |
+| --- | --- |
+| 正反转时弯曲为什么不同？ | [齿轮受力](docs/shaft.md) · [正转](docs/gear-forward.svg) · [反转](docs/gear-reverse.svg) · [算例](docs/gear-kit.zip) |
+| 预紧和配合如何影响振动？ | [接触、预紧和振动](docs/dynamics.md) · [降阶模型示例](docs/motion.zip) |
+| 怎样在减振和质量之间取舍？ | [局部热接触与迭代选点](docs/advanced.md) · [坎贝尔图](docs/campbell.png) · [温度剖面](docs/thermal.png) · [迭代记录](docs/advanced.zip) |
+| 卸载后是否仍有塑性累积？ | [整机轴系摩擦与瞬态热力](docs/machine.md) · [四倍载荷示例](docs/machine.zip) |
+| 塑性峰值是否收敛？ | [一次网格](docs/adaptive.md) · [24 段](docs/adaptive.zip) · [32 段](docs/adaptive32.zip) · [二次曲面](docs/quadratic.md) · [时间与周向](docs/quadratic.zip) · [分方向](docs/quadratic-adaptive.zip) · [五轮记录](docs/quadratic-five.zip) |
+
+**一个尚未解决的问题**　单独的四倍载荷算例中，二次网格第五轮相对第四轮的塑性应变体积积分只变化约 0.008%，局部峰值仍变化约 14.88%。局部峰值尚未收敛。
+
 ## 对话和计算如何配合
 
 明确的参数修改由规则解析。遇到不完整或冲突的需求，先核对并补充输入。可选的[本机 Qwen3-4B](docs/local-model.md)帮助标注悬臂梁需求和组织已复算的推荐依据。传动轴页面支持分轮填写、改参和追问。模型权重与推理程序不随源码分发。
 
 计算模块独立执行单位换算、约束筛选和几何导出。传动轴使用分段单位力法求位移，另用梁单元复核反力、位移、扭角和名义等效应力。查看未入围尺寸时，模型和下载文件跟随查看项，请先读核算单的结论。
+
+> 仅用于教学和方案初筛。示例载荷谱、材料曲线与缺口系数为教学假设。轴承按单套纯径向载荷初选，疲劳估算包含外推。单轴实体分析只求解轴本体，整机瞬态另含轮毂和等效支承。接触、振动与配合模型仍需实测校核，未核算齿面、齿根强度及制造公差，不能据此判断生产或运行安全。
 
 ## 复现与学习
 

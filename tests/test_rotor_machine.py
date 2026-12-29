@@ -94,6 +94,16 @@ def test_stick_slide_and_open(engine):
         assert np.allclose((law(loc+h)[0]-law(loc-h)[0])/2e-8,D[:,:,i],atol=1e-6)
 
 
+@pytest.mark.parametrize("query,canonical",[
+    ("请问，哪里应力最集中？","应力集中在哪"),("这根轴发生屈服了吗？","轴有没有屈服"),
+    ("最高温度是多少？","最高温度"),("最大塑性应变在哪里？","塑性峰值在哪"),
+    ("哪个地方发生了滑移？","哪里滑移"),
+])
+def test_readonly_machine_queries(query,canonical):
+    assert question(None,query)==question(None,canonical) and question(None,query)
+    assert question(None,query+"顺便把转速改为900") is None
+
+
 def test_machine_and_power_balance(engine):
     a = engine()
     m = a.model
@@ -113,6 +123,14 @@ def test_machine_and_power_balance(engine):
     total = sum(f.external_j+f.plastic_j+f.friction_j-f.rejected_j for f in a.frames)
     assert total==pytest.approx(a.frames[-1].storage_j,abs=1.e-5)
     assert "摩擦热" in question(a,"瞬态温度？")
+    # 只在轮毂引入塑性累积，轴本体应继续报告弹性结果。
+    hub = a.model.regions==3
+    last = replace(a.frames[-1],alpha=hub.astype(float)*.001,
+                   vm=np.where(hub,201.5,a.frames[-1].vm))
+    sample = replace(a,frames=(*a.frames[:-1],last))
+    assert "发生塑性变形" in question(sample,"有没有屈服")
+    shaft = question(sample,"这根轴发生屈服了吗？")
+    assert "仅统计阶梯轴" in shaft and "未检出塑性" in shaft and "201.5" not in shaft
 
 
 def test_overload_and_archive(engine):
